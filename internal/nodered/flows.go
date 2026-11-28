@@ -570,7 +570,7 @@ func (c *Client) SetFlowDisabled(ctx context.Context, id string, disabled bool) 
 	if err := checkPathSegment("flow id", id); err != nil {
 		return err
 	}
-	return c.editFlow(ctx, id, func(f RawFlow, _ []json.RawMessage) (RawFlow, error) {
+	return c.editFlow(ctx, id, flowEditTarget{watch: []string{id}}, func(f RawFlow, _ []json.RawMessage) (RawFlow, error) {
 		return SetDisabledInFlow(f, disabled)
 	})
 }

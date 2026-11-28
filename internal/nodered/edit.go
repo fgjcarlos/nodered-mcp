@@ -1,10 +1,13 @@
 package nodered
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
+	"time"
 )
 
 // Granular edits on a single flow tab.
@@ -30,17 +33,21 @@ import (
 // runtime, and a change that landed in between was overwritten without a
 // conflict. The base of the edit is now the tab as the deployment's own
 // snapshot holds it, so a change another editor made to a property this edit
-// does not touch survives it, and a change that lands after the snapshot is
-// refused by the runtime with its own 409 (fail-closed, no conflict replay).
+// does not touch survives it.
+//
+// Issue #453: a deployment the runtime refuses with 409 version_mismatch is
+// retried. That refusal is deterministic — the runtime applied nothing — so
+// the flow is read again and the edit is reapplied to the fresh state, a
+// bounded number of times. An ambiguous transport failure is not retried: the
+// write may have been applied, and the caller is told so instead.
 //
 // This is read-modify-write against a live instance. Two concurrent editors
-// still race — the loser's change is refused with a 409, not silently
-// applied — but the window is one round trip rather than however long a
-// model takes to rewrite a whole tab.
+// still race — the loser's change is reapplied on top of the winner's state,
+// or stopped by the target guard when it would overwrite the same node.
 //
 // edit also receives the configuration the snapshot holds, so a check can
 // resolve what a subflow instance in the tab runs.
-func (c *Client) editFlow(ctx context.Context, flowID string, edit func(tab RawFlow, flows []json.RawMessage) (RawFlow, error)) error {
+func (c *Client) editFlow(ctx context.Context, flowID string, target flowEditTarget, edit func(tab RawFlow, flows []json.RawMessage) (RawFlow, error)) error {
 	release, err := c.writeGuard(ctx)
 	if err != nil {
 		return err
@@ -53,18 +60,139 @@ func (c *Client) editFlow(ctx context.Context, flowID string, edit func(tab RawF
 	if err != nil {
 		return err
 	}
-	current, ok := synthesizeFlowFromFlat(snap.raw, flowID)
-	if !ok {
-		return flowTabNotFound(flowID)
+	base := snap.flows
+	var refused error
+	for attempts := 0; ; {
+		current, ok := synthesizeFlowFromFlat(snap.raw, flowID)
+		if !ok {
+			if attempts == 0 {
+				return flowTabNotFound(flowID)
+			}
+			return &FlowConflictError{Attempts: attempts, Cause: refused}
+		}
+		// Redeploying over the state the edit was not built on would overwrite
+		// the other client's change (issue #453, third acceptance criterion).
+		if attempts > 0 && target.changedUnder(base, snap.flows) {
+			return &FlowConflictError{Attempts: attempts, Cause: refused}
+		}
+		next, err := edit(current, snap.flows)
+		if err != nil {
+			return err
+		}
+		attempts++
+		// deployFlowUpdateOn is the snapshot twin of deployFlowUpdate; the
+		// snapshot was already read, and reading it again would be a second
+		// snapshot — the very thing this path exists to avoid.
+		err = c.deployFlowUpdateOn(ctx, flowID, next, snap, false)
+		if err == nil {
+			return nil
+		}
+		if stop := retryAfterRefusal(err, attempts); stop != nil {
+			return stop
+		}
+		refused = err
+		if !pauseBeforeRetry(ctx) {
+			// The caller gave up waiting, but the last refusal already proved
+			// the write was not applied, so this is not an indeterminate outcome.
+			return &FlowConflictError{Attempts: attempts, Cause: err}
+		}
+		if snap, err = c.readFlowSnapshot(ctx); err != nil {
+			return err
+		}
 	}
-	next, err := edit(current, snap.flows)
-	if err != nil {
+}
+
+// retryAfterRefusal decides what a refused deployment means (issue #453): nil
+// when it is the deterministic 409 version_mismatch and attempts are left, so
+// the edit is read again and reapplied; the error to return otherwise.
+func retryAfterRefusal(err error, attempts int) error {
+	if !isVersionMismatch(err) {
 		return err
 	}
-	// deployFlowUpdateOn is the snapshot twin of deployFlowUpdate; the
-	// snapshot was already read, and reading it again would be a second
-	// snapshot — the very thing this path exists to avoid.
-	return c.deployFlowUpdateOn(ctx, flowID, next, snap, false)
+	if attempts == flowWriteAttempts {
+		return &FlowConflictError{Attempts: attempts, Cause: err}
+	}
+	return nil
+}
+
+// flowWriteAttempts bounds a single-flow write: one attempt plus two replays
+// of the edit on a freshly read flow (issue #453).
+const flowWriteAttempts = 3
+
+// flowWriteBackoff is the ceiling of the randomized wait between attempts. It
+// is short: a version conflict is a race between readers, not a slow runtime.
+const flowWriteBackoff = 20 * time.Millisecond
+
+// pauseBeforeRetry waits a randomized backoff, so writers that collided do not
+// collide again in lockstep. It reports false when the caller's context ends.
+func pauseBeforeRetry(ctx context.Context) bool {
+	t := time.NewTimer(flowWriteBackoff/2 + mathrand.N(flowWriteBackoff))
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// flowEditTarget is the state a granular edit was computed from: the entries
+// whose content the edit depends on, and the entries it requires to be absent.
+// A retry after a 409 re-reads the flow and stops when either no longer holds
+// (issue #453).
+type flowEditTarget struct {
+	watch  []string
+	absent []string
+}
+
+// changedUnder reports whether another client changed the state this edit was
+// built on: a watched entry is gone or carries different content, or an entry
+// the edit required to be absent now exists.
+func (t flowEditTarget) changedUnder(base, fresh []json.RawMessage) bool {
+	for _, id := range t.watch {
+		before, ok := flowEntryByID(base, id)
+		if !ok {
+			continue
+		}
+		after, found := flowEntryByID(fresh, id)
+		if !found || !bytes.Equal(canonicalJSON(before), canonicalJSON(after)) {
+			return true
+		}
+	}
+	for _, id := range t.absent {
+		if _, found := flowEntryByID(fresh, id); found {
+			return true
+		}
+	}
+	return false
+}
+
+// flowEntryByID finds one entry of a flat configuration array by node id.
+func flowEntryByID(items []json.RawMessage, id string) (json.RawMessage, bool) {
+	if id == "" {
+		return nil, false
+	}
+	for _, raw := range items {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) == nil && nodeID(m) == id {
+			return raw, true
+		}
+	}
+	return nil, false
+}
+
+// canonicalJSON re-encodes raw JSON with sorted keys, so two reads of an entry
+// the runtime formatted differently still compare equal.
+func canonicalJSON(raw json.RawMessage) []byte {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return raw
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // AddNode appends a node to a flow tab.
@@ -81,7 +209,7 @@ func (c *Client) AddNode(ctx context.Context, flowID string, node json.RawMessag
 			return &FlowGuardError{Message: issues[0].Message}
 		}
 	}
-	return c.editFlow(ctx, flowID, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
+	return c.editFlow(ctx, flowID, flowEditTarget{absent: []string{nodeID(decoded)}}, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
 		if err := c.deniedSubflowInstance(node, flows); err != nil {
 			return nil, err
 		}
@@ -110,7 +238,7 @@ func (c *Client) UpdateNode(ctx context.Context, flowID, nodeID string, patch ma
 			return err
 		}
 	}
-	return c.editFlow(ctx, flowID, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
+	return c.editFlow(ctx, flowID, flowEditTarget{watch: []string{nodeID}}, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
 		next, err := UpdateNodeInFlow(f, nodeID, patch)
 		if err != nil {
 			return nil, err
@@ -145,7 +273,7 @@ func (c *Client) UpdateNode(ctx context.Context, flowID, nodeID string, patch ma
 
 // DeleteNode removes a node and every reference to it.
 func (c *Client) DeleteNode(ctx context.Context, flowID, nodeID string) error {
-	return c.editFlow(ctx, flowID, func(f RawFlow, _ []json.RawMessage) (RawFlow, error) {
+	return c.editFlow(ctx, flowID, flowEditTarget{watch: []string{nodeID}}, func(f RawFlow, _ []json.RawMessage) (RawFlow, error) {
 		return DeleteNodeFromFlow(f, nodeID)
 	})
 }
@@ -157,7 +285,7 @@ func (c *Client) DeleteNode(ctx context.Context, flowID, nodeID string) error {
 // The judgement happens after the tab is read (the effective wiring is not
 // known before that) but before anything is deployed.
 func (c *Client) ConnectNodes(ctx context.Context, flowID, fromID string, port int, toID string) error {
-	return c.editFlow(ctx, flowID, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
+	return c.editFlow(ctx, flowID, flowEditTarget{watch: []string{fromID, toID}}, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
 		next, err := ConnectNodesInFlow(f, fromID, port, toID)
 		if err != nil {
 			return nil, err

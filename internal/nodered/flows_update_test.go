@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync/atomic"
 	"testing"
 )
 
@@ -310,6 +311,73 @@ func TestUpdateFlowRevisionConflict(t *testing.T) {
 	backups, err := c.ListBackups()
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("conflict backup = %v, %v", backups, err)
+	}
+}
+
+// TestSingleFlowWriteConflictExhaustion covers the bound the retry of issue
+// #453 has: after three refused deployments the write stops with one clear,
+// actionable error instead of retrying forever.
+func TestSingleFlowWriteConflictExhaustion(t *testing.T) {
+	c, state, reads, writes := orderedRuntime(t, true)
+	err := c.UpdateNode(context.Background(), "a", "n", map[string]json.RawMessage{"name": json.RawMessage(`"after"`)})
+	if err == nil || err.Error() != "another client modified the flows; retry" {
+		t.Fatalf("want the conflict error, got %v", err)
+	}
+	var conflict *FlowConflictError
+	if !errors.As(err, &conflict) || conflict.Attempts != 3 {
+		t.Fatalf("want 3 attempts, got %v", err)
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict {
+		t.Fatalf("want the 409 status in the error chain, got %v", err)
+	}
+	if *reads != 3 || *writes != 3 {
+		t.Errorf("reads/writes = %d/%d, want 3/3", *reads, *writes)
+	}
+	if string(*state) != orderedConfig {
+		t.Errorf("a refused deployment changed the state: %s", *state)
+	}
+}
+
+// TestSingleFlowWriteAmbiguousTransportIsNotReplayed keeps the issue #328
+// contract: a POST whose connection closes before its response is not
+// evidence that nothing was applied, so it is sent exactly once.
+func TestSingleFlowWriteAmbiguousTransportIsNotReplayed(t *testing.T) {
+	const state = `{"rev":"rev-1","flows":[
+		{"id":"a","type":"tab","label":"A"},
+		{"id":"n","type":"inject","z":"a","x":1,"y":1,"wires":[]}
+	]}`
+	var posts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveTestPalette(w, r) {
+			return
+		}
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/flows":
+			_, _ = io.WriteString(w, state)
+		case r.Method == "POST" && r.URL.Path == "/flows":
+			posts.Add(1)
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = conn.Close()
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected", http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	c := clientWithBackup(t, srv.URL)
+	err := c.UpdateNode(context.Background(), "a", "n", map[string]json.RawMessage{"name": json.RawMessage(`"after"`)})
+	var transport *TransportError
+	if !errors.As(err, &transport) {
+		t.Fatalf("want an indeterminate transport failure, got %v", err)
+	}
+	if posts.Load() != 1 {
+		t.Errorf("POST count = %d, want 1: an ambiguous failure must not be replayed", posts.Load())
 	}
 }
 
