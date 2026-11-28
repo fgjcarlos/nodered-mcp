@@ -8,6 +8,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `import_flow` no longer states that deleting the imported copy always
+  unregisters the original `http in` route; it explains that Node-RED drops
+  the handler entries registered for a path when a node serving it closes, so
+  the original route can stop answering until its tab is redeployed. The
+  notice still names the route, node and tab that already serve it (#454).
 - A single-flow write that meets a concurrent deployment now recovers on its
   own (#453). `add_node`, `update_node`, `delete_node`, `connect_nodes`,
   `disable_flow` and `enable_flow` read the flow again after the runtime's
