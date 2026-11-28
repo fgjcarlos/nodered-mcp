@@ -498,12 +498,18 @@ func validateLinkShapes(nodes, configs []map[string]json.RawMessage) []FlowIssue
 // served by the rest of the rules. Mirrors the check the add / update
 // write paths run on edits so the validator and the write path agree
 // (issue #99).
+//
+// A document that declares no tab id of its own is the shape create_flow
+// takes: Node-RED assigns the new tab id on POST and rewrites every z to
+// match, so a z there is provisional rather than a bad reference and is
+// not reported (issue #452).
 func checkZRef(node map[string]json.RawMessage, doc *flowDoc) *FlowIssue {
 	z := stringField(node, "z")
 	if z == "" {
 		return nil
 	}
-	if tabID := stringField(doc.Extra, "id"); z == tabID {
+	tabID := stringField(doc.Extra, "id")
+	if tabID == "" || z == tabID {
 		return nil
 	}
 	if doc.exists(z) {
