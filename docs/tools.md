@@ -131,8 +131,10 @@ carries, and three things follow:
   `set_flows`, `restore_backup`) still fails on the first 409;
 - the replay is not blind. When the re-read flow no longer contains the node
   the edit was computed from, or that node carries different content, the tool
-  stops instead of deploying over the other editor's value. That is the answer
-  for a real conflict on the same node;
+  stops instead of deploying over the other editor's value. The guard compares
+  the whole watched node, so a concurrent change to a different property of
+  that same node also stops the retry, and no per-property merge is attempted.
+  That is the answer for a real conflict on the same node;
 - a real conflict is reported, never overwritten: the error is one actionable
   message, `another client modified the flows; retry`, carrying the 409 status
   and the number of attempts. Read the flow again before retrying by hand.

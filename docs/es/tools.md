@@ -148,7 +148,10 @@ la pestaña que lleva el despliegue, y de ello se siguen tres cosas:
 - la reaplicación no es ciega. Si el flow releído ya no contiene el nodo sobre
   el que se calculó la edición, o ese nodo lleva contenido distinto, la
   herramienta se detiene en lugar de desplegar por encima del valor del otro
-  editor. Esa es la respuesta a un conflicto real sobre el mismo nodo;
+  editor. La comprobación abarca el nodo vigilado completo, así que un cambio
+  concurrente en otra propiedad de ese mismo nodo también detiene el
+  reintento y no se intenta ninguna fusión por propiedad. Esa es la respuesta a
+  un conflicto real sobre el mismo nodo;
 - un conflicto real se notifica, nunca se sobrescribe: el error es un único
   mensaje accionable, `another client modified the flows; retry`, que lleva el
   estado 409 y el número de intentos. Vuelve a leer el flow antes de

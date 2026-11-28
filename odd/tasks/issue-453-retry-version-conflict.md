@@ -63,3 +63,5 @@ L7. The verifier proposed one durable MCP-surface regression; a second worker ad
 L8. Slice boundary: `5d49fd4` holds the behavior and its regressions (554 authored lines, above the ~400 heuristic because the retry loop, the guard and the four regressions travel together); the documentation and this record ship as the second slice. Delivery shape is undecided: the branch is local and unpushed, and no PR was requested.
 
 L9. Known limits recorded by the workers and accepted: each attempt writes its own pre-write backup (up to 3 per exhausted edit); whole-configuration writes (`update_flow`, `set_flows`, `restore_backup`) still fail closed on the first 409; the tool layer prefixes `updating node: ` and does not display the attempt count, which stays on the error chain.
+
+L10. User request verbatim: "Añade esa línea a la documentación y abre PR." — `docs/tools.md` and `docs/es/tools.md` now state that the same-node guard compares the whole watched node, so a concurrent change to a different property of that same node also stops the retry and no per-property merge is attempted. That whole-node comparison without a per-property merge is the documented limit.
