@@ -1,9 +1,11 @@
 package mcp
 
-// HTTP route collisions on import_flow (issue #409). Node-RED keeps both
-// http in nodes registered, but closing either one removes every router
-// entry with the same path and method, so deleting a copy silently
-// unregisters the original until its tab is redeployed.
+// HTTP route collisions on import_flow (issue #409). The notice names each
+// route of the copy that an http in node of the instance already serves,
+// with that node and its tab, and warns that closing a node splices every
+// handler entry registered for its path (21-httpin.js). Whether the
+// original route survives that splice depends on where its Express entry
+// sits, which is why #454 did not reproduce the loss on Node-RED 5.x.
 
 import (
 	"encoding/json"
@@ -91,5 +93,7 @@ func routeCollisionNotice(cs []routeCollision) string {
 		routes[i] = fmt.Sprintf("[%s] %s by node %q on tab %q (%q)", c.method, c.url, c.nodeID, c.tabID, c.tabLabel)
 	}
 	return " These http in routes of the copy are already served on this instance: " + strings.Join(routes, "; ") +
-		". Both copies stay registered; deleting the copy later also unregisters the original route until its tab is redeployed (disable_flow + enable_flow, or any deploy of that tab)."
+		". Node-RED removes every handler entry registered for a path when a node serving it is closed," +
+		" so deleting the copy can leave the original route unanswered until its tab is redeployed" +
+		" (disable_flow + enable_flow, or any deploy of that tab)."
 }

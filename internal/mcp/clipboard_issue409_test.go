@@ -85,7 +85,7 @@ func TestIssue409_DisabledCopyTab(t *testing.T) {
 }
 
 // TestIssue409_ImportNamesCollidingRoute: the import still happens and the
-// result names the route, the node and tab serving it, and the redeploy.
+// result names the route, the node and tab serving it.
 func TestIssue409_ImportNamesCollidingRoute(t *testing.T) {
 	rt, s := newFakeRuntime(t, issue409Instance)
 	res := importClipboard(t, s, `[{"id":"tc","type":"tab","label":"Copy"},
@@ -96,10 +96,22 @@ func TestIssue409_ImportNamesCollidingRoute(t *testing.T) {
 	if len(rt.posted) != 1 {
 		t.Fatalf("POST /flow calls = %d, want 1", len(rt.posted))
 	}
-	want := ` These http in routes of the copy are already served on this instance: [get] /hello by node "n1" on tab "t1" ("Flow 1"). ` +
-		`Both copies stay registered; deleting the copy later also unregisters the original route until its tab is redeployed (disable_flow + enable_flow, or any deploy of that tab).`
-	if got := resultFirstText(res); !strings.HasSuffix(got, want) {
+	want := ` These http in routes of the copy are already served on this instance: [get] /hello by node "n1" on tab "t1" ("Flow 1"). Node-RED removes every handler entry registered for a path when a node serving it is closed, so deleting the copy can leave the original route unanswered until its tab is redeployed (disable_flow + enable_flow, or any deploy of that tab).`
+	got := resultFirstText(res)
+	if !strings.HasSuffix(got, want) {
 		t.Fatalf("result = %q, want suffix %q", got, want)
+	}
+	// Issue #454: the http in close handler does splice the registered
+	// handlers, so the notice keeps warning about it -- conditionally. The
+	// false certainty must not come back, and the warning must not vanish
+	// again (#454, second unit).
+	for _, claim := range []string{"Both copies stay registered", "unregisters"} {
+		if strings.Contains(got, claim) {
+			t.Fatalf("result = %q, must not contain %q", got, claim)
+		}
+	}
+	if !strings.Contains(got, "can leave the original route unanswered") {
+		t.Fatalf("result = %q, must state that deleting the copy can leave the original route unanswered", got)
 	}
 }
 
