@@ -121,7 +121,10 @@ final no prueba que no haya cambiado nada. Las copias de seguridad protegen la
 recuperación de la configuración, no frente a mensajes duplicados ni a
 comandos de hardware. Esta política rige las repeticiones automáticas de los
 gestores MCP; el reintento existente de `set_context` tras un HTTP 404
-explícito relacionado con el aprovisionamiento no cambia.
+explícito relacionado con el aprovisionamiento no cambia, y tampoco la
+reaplicación de un despliegue rechazado que describe la sección
+[Ediciones concurrentes](#ediciones-concurrentes), que prueba que no se aplicó
+nada.
 
 ### Ediciones concurrentes
 
@@ -134,11 +137,26 @@ la pestaña que lleva el despliegue, y de ello se siguen tres cosas:
 - un cambio que otro editor hizo en una propiedad que la edición no toca
   sobrevive a la edición: la edición se aplica sobre el estado actual, no sobre
   una copia más antigua;
-- un despliegue que llega después de la instantánea es rechazado por el runtime
-  con un **409**, y la edición no se repite sobre él;
-- un conflicto es un conflicto: la herramienta lo notifica en lugar de
-  sobrescribir el trabajo del otro editor. Vuelve a leer el flujo antes de
-  reintentar.
+- un despliegue que el runtime rechaza con **409 version_mismatch** se
+  reintenta. Ese rechazo es determinista — el runtime no aplicó nada —, así que
+  se vuelve a leer el flow, se reaplica la edición sobre el estado nuevo y se
+  vuelve a desplegar: como máximo 3 intentos, con una espera corta y aleatoria
+  entre ellos. Lo hacen `add_node`, `update_node`, `delete_node`,
+  `connect_nodes`, `disable_flow` y `enable_flow`; una escritura de toda la
+  configuración (`update_flow`, `set_flows`, `restore_backup`) sigue fallando
+  en el primer 409;
+- la reaplicación no es ciega. Si el flow releído ya no contiene el nodo sobre
+  el que se calculó la edición, o ese nodo lleva contenido distinto, la
+  herramienta se detiene en lugar de desplegar por encima del valor del otro
+  editor. Esa es la respuesta a un conflicto real sobre el mismo nodo;
+- un conflicto real se notifica, nunca se sobrescribe: el error es un único
+  mensaje accionable, `another client modified the flows; retry`, que lleva el
+  estado 409 y el número de intentos. Vuelve a leer el flow antes de
+  reintentar a mano.
+
+Un fallo de transporte que cierra la conexión después del POST no se reintenta
+por nada de esto: es ambiguo, así que la escritura se envía una sola vez y se
+informa como resultado indeterminado.
 
 ## Presupuestos de tiempo
 

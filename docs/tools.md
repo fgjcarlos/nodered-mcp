@@ -108,7 +108,8 @@ before repeating the operation; a final error does not prove nothing changed.
 Backups protect configuration recovery, not against duplicate messages or
 hardware commands. This policy governs automatic MCP handler replays; the
 existing `set_context` retry after an explicit provisioning-related HTTP 404
-is unchanged.
+is unchanged, and so is the replay of a refused deployment described under
+[Concurrent edits](#concurrent-edits), which proves nothing was applied.
 
 ### Concurrent edits
 
@@ -121,10 +122,24 @@ carries, and three things follow:
 - a change another editor made to a property the edit does not touch survives
   the edit — the edit is applied on top of the current state, not on top of an
   older copy of it;
-- a deployment that lands after the snapshot is refused by the runtime with a
-  **409**, and the edit is not replayed on top of it;
-- a conflict is a conflict: the tool reports it instead of overwriting the
-  other editor's work. Read the flow again before retrying.
+- a deployment the runtime refuses with **409 version_mismatch** is retried.
+  That refusal is deterministic — the runtime applied nothing — so the flow is
+  read again, the edit is reapplied to the fresh state and redeployed: at most
+  3 attempts, with a short randomized wait between them. `add_node`,
+  `update_node`, `delete_node`, `connect_nodes`, `disable_flow` and
+  `enable_flow` do this; a whole-configuration write (`update_flow`,
+  `set_flows`, `restore_backup`) still fails on the first 409;
+- the replay is not blind. When the re-read flow no longer contains the node
+  the edit was computed from, or that node carries different content, the tool
+  stops instead of deploying over the other editor's value. That is the answer
+  for a real conflict on the same node;
+- a real conflict is reported, never overwritten: the error is one actionable
+  message, `another client modified the flows; retry`, carrying the 409 status
+  and the number of attempts. Read the flow again before retrying by hand.
+
+A transport failure that closes the connection after the POST is not replayed
+by any of this: it is ambiguous, so the write is sent once and reported as an
+indeterminate outcome.
 
 ## Timeout budgets
 

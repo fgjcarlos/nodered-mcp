@@ -228,14 +228,22 @@ guardrails. Three are built in:
 Tab updates (including granular node edits) preserve editor tab order. They
 require the Node-RED Admin API v2 revisioned `/flows` response and deploy with
 `Node-RED-Deployment-Type: flows`, backing up the exact deployment base first.
-Conflict protection starts at that revisioned snapshot: if another deployment
-changes the revision after the snapshot, this update returns HTTP 409 rather
-than replaying stale changes. A granular edit is built on that same snapshot:
-the tab it patches is the tab the deployment carries, so a change another
-editor made to a property the edit does not touch survives the edit, and a
-change that lands after the snapshot is refused with the runtime's own 409
-instead of being overwritten. Read the current flow again before
-retrying an edit after a conflict.
+A granular edit is built on that same snapshot: the tab it patches is the tab
+the deployment carries, so a change another editor made to a property the edit
+does not touch survives the edit.
+
+When the runtime refuses a granular deployment with HTTP 409
+`version_mismatch`, nothing was applied, so the edit is recovered rather than
+handed back: `add_node`, `update_node`, `delete_node`, `connect_nodes`,
+`disable_flow` and `enable_flow` read the flow again, reapply the edit to the
+fresh state and redeploy — at most 3 attempts, with a short randomized wait
+between them. Under concurrent writes the caller no longer receives a raw 409.
+The replay is not blind: if the re-read flow no longer holds the node the edit
+was computed from, or that node's content changed, the write stops instead of
+overwriting the other editor's value, and answers `another client modified the
+flows; retry` (also the answer when the 3 attempts run out), carrying the 409
+status and the attempt count. Whole-configuration writes (`update_flow`,
+`set_flows`, `restore_backup`) still fail on the first 409.
 
 Read tools retry transport failures up to twice. Mutating tools run once: if
 the connection closes without a complete response, the tool reports an

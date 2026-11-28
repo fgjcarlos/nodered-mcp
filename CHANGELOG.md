@@ -8,6 +8,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- A single-flow write that meets a concurrent deployment now recovers on its
+  own (#453). `add_node`, `update_node`, `delete_node`, `connect_nodes`,
+  `disable_flow` and `enable_flow` read the flow again after the runtime's
+  409 `version_mismatch`, reapply the edit to the fresh state and redeploy —
+  at most 3 attempts, with a short randomized wait between them, because that
+  refusal proves nothing was applied. 24 concurrent writes on different nodes
+  all land and no write is lost, instead of the caller receiving a raw 409 and
+  retrying by hand. A real conflict on the same node is not overwritten: if
+  the re-read flow no longer holds the node the edit was computed from, or
+  that node's content changed, the write stops there. Attempt exhaustion and
+  that stop are both reported as one actionable error, `another client
+  modified the flows; retry`, carrying the 409 status and the attempt count.
+  The issue #328 contract is unchanged: a transport failure that closes the
+  connection after the POST still sends exactly one POST and reports an
+  indeterminate outcome, whole-configuration writes (`update_flow`,
+  `set_flows`, `restore_backup`) still fail on the first 409, and read
+  retries are untouched.
 - The tools that write one subflow instance bound its wires by the
   definition's outputs (#473). `add_node`, `update_node` (on the merged node)
   and `connect_nodes` now refuse an instance wired past the outputs of its

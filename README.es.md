@@ -233,15 +233,24 @@ Las actualizaciones de pestañas (incluidas las ediciones puntuales de nodos)
 conservan el orden de las pestañas del editor. Requieren la respuesta de
 `/flows` con revisión de la API de administración v2 de Node-RED y despliegan
 con `Node-RED-Deployment-Type: flows`, guardando primero un backup de la
-configuración exacta usada como base. La protección contra conflictos empieza
-en ese snapshot con revisión: si otro despliegue cambia la revisión después
-del snapshot, esta actualización devuelve HTTP 409 en lugar de reaplicar
-cambios obsoletos. Una edición puntual se construye sobre ese mismo
-snapshot: la pestaña que modifica es la que lleva el despliegue, así que un
-cambio que otro editor hizo en una propiedad que la edición no toca
-sobrevive a la edición, y un cambio que llega después del snapshot se
-rechaza con el propio 409 del runtime en lugar de sobrescribirse. Lee de
-nuevo el flow actual antes de reintentar una edición tras un conflicto.
+configuración exacta usada como base. Una edición puntual se construye sobre
+ese mismo snapshot: la pestaña que modifica es la que lleva el despliegue, así
+que un cambio que otro editor hizo en una propiedad que la edición no toca
+sobrevive a la edición.
+
+Cuando el runtime rechaza un despliegue puntual con HTTP 409
+`version_mismatch`, no se aplicó nada, así que la edición se recupera en lugar
+de devolverse tal cual: `add_node`, `update_node`, `delete_node`,
+`connect_nodes`, `disable_flow` y `enable_flow` vuelven a leer el flow,
+reaplican la edición sobre el estado nuevo y redespliegan — como máximo 3
+intentos, con una espera corta y aleatoria entre ellos. Bajo escrituras
+concurrentes el llamante ya no recibe un 409 en crudo. La reaplicación no es
+ciega: si el flow releído ya no contiene el nodo sobre el que se calculó la
+edición, o el contenido de ese nodo cambió, la escritura se detiene en lugar de
+sobrescribir el valor del otro editor, y responde `another client modified the
+flows; retry` (también cuando se agotan los 3 intentos), con el estado 409 y el
+número de intentos. Las escrituras de toda la configuración (`update_flow`,
+`set_flows`, `restore_backup`) siguen fallando en el primer 409.
 
 Las tools de lectura reintentan los fallos de transporte hasta dos veces. Las
 tools mutantes se ejecutan una sola vez: si la conexión se cierra sin una
