@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 type revisionedFlows struct {
@@ -41,6 +42,17 @@ func (c *Client) readFlowSnapshot(ctx context.Context) (*flowSnapshot, error) {
 		return nil, errors.New("updating a flow requires a v2 /flows response with rev and flows")
 	}
 	return &flowSnapshot{raw: raw, rev: current.Rev, flows: current.Flows}, nil
+}
+
+// isVersionMismatch reports the runtime's deterministic refusal of a
+// deployment built on a revision it has moved past: 409 version_mismatch. The
+// runtime applied nothing, so rebuilding the edit on a fresh read is
+// authorized; every other failure keeps its existing meaning (issue #453,
+// issue #328).
+func isVersionMismatch(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict &&
+		strings.Contains(apiErr.Body, "version_mismatch")
 }
 
 // flowTabNotFound is the answer for a tab the current configuration does not

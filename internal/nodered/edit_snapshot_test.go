@@ -148,32 +148,64 @@ func TestGranularEditKeepsAnExternalChangeToAnotherProperty(t *testing.T) {
 
 // TestGranularEditConflictAfterTheSnapshotIsNotReplayed covers the other
 // half of the contract: a change that lands after the snapshot is refused
-// with the runtime's own 409, and the edit is not replayed on top of it.
+// with the runtime's own 409. Issue #453 replays the edit once on a fresh
+// read, but not over the node the edit was computed from: when that node is
+// gone or carries different content, the replay would overwrite the other
+// editor's value, so the edit stops with the conflict error instead.
 func TestGranularEditConflictAfterTheSnapshotIsNotReplayed(t *testing.T) {
-	rt := newExternalChangeRuntime(t)
-	rt.late = externalChangeConfig("EXTERNAL-LATE")
-	rt.lateRev = "rev-3"
-	defer rt.server.Close()
-	c := clientWithBackup(t, rt.server.URL)
+	tests := []struct {
+		name string
+		late []json.RawMessage
+		kept string
+	}{
+		{"same node changed", externalChangeConfig("EXTERNAL-LATE"), "EXTERNAL-LATE"},
+		{"same node deleted", externalChangeConfig("old")[:1], `"id":"a","type":"tab"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rt := newExternalChangeRuntime(t)
+			rt.late, rt.lateRev = tt.late, "rev-3"
+			defer rt.server.Close()
+			c := clientWithBackup(t, rt.server.URL)
 
-	err := c.UpdateNode(context.Background(), "a", "n", map[string]json.RawMessage{
-		"name": json.RawMessage(`"after"`),
-	})
-	var apiErr *APIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict {
-		t.Fatalf("want a 409 conflict, got %v", err)
-	}
-	if rt.posted != nil {
-		t.Errorf("a conflicting deployment was accepted: %s", rawJSON(rt.posted))
-	}
-	posts := 0
-	for _, req := range rt.requests {
-		if strings.HasPrefix(req, "POST") {
-			posts++
-		}
-	}
-	if posts != 1 {
-		t.Errorf("the edit was replayed after the conflict: %v", rt.requests)
+			err := c.UpdateNode(context.Background(), "a", "n", map[string]json.RawMessage{
+				"name": json.RawMessage(`"after"`),
+			})
+			var conflict *FlowConflictError
+			if !errors.As(err, &conflict) || err.Error() != "another client modified the flows; retry" {
+				t.Fatalf("want the conflict error, got %v", err)
+			}
+			if conflict.Attempts != 1 {
+				t.Errorf("attempts = %d, want 1: the replay never reached the runtime", conflict.Attempts)
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict {
+				t.Fatalf("want the 409 status in the error chain, got %v", err)
+			}
+			if rt.posted != nil {
+				t.Errorf("a conflicting deployment was accepted: %s", rawJSON(rt.posted))
+			}
+			posts := 0
+			for _, req := range rt.requests {
+				if strings.HasPrefix(req, "POST") {
+					posts++
+				}
+			}
+			if posts != 1 {
+				t.Errorf("the edit was replayed over the conflict: %v", rt.requests)
+			}
+			// The other editor's state is what the runtime still holds.
+			flows, err := c.ListFlows(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(flows), tt.kept) {
+				t.Errorf("the other editor's value was overwritten: %s", flows)
+			}
+			if strings.Contains(string(flows), `"name":"after"`) {
+				t.Errorf("the refused patch reached the runtime: %s", flows)
+			}
+		})
 	}
 }
 

@@ -2,9 +2,12 @@ package nodered
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -81,6 +84,149 @@ func TestConcurrentMutationsAreSerialized(t *testing.T) {
 	}
 	if got := writes.Load(); got != int64(N) {
 		t.Errorf("expected %d POSTs, got %d (some were lost to a race)", N, got)
+	}
+}
+
+// revisionConflictRuntime models a runtime another client also writes to: a
+// deployment carrying a revision the runtime has moved past is refused with
+// 409 version_mismatch, exactly as Node-RED does. Between one caller's read
+// and its write the other client lands one change, so every write meets one
+// conflict before it succeeds, and no write is lost (issue #453).
+type revisionConflictRuntime struct {
+	mu       sync.Mutex
+	state    []json.RawMessage
+	rev      int
+	external int // how many changes the other client has landed
+	stale    int // deployments refused with 409
+	accepted int // deployments the runtime applied
+	pending  bool
+	// other is the change the other client lands right after a read.
+	other  func(state []json.RawMessage, round int) []json.RawMessage
+	server *httptest.Server
+}
+
+func newRevisionConflictRuntime(t *testing.T, state string, other func([]json.RawMessage, int) []json.RawMessage) *revisionConflictRuntime {
+	t.Helper()
+	rt := &revisionConflictRuntime{state: FlowArray(RawFlow(state)), other: other}
+	rt.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveTestPalette(w, r) {
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/flows":
+			rt.mu.Lock()
+			body, _ := json.Marshal(revisionedFlows{Rev: fmt.Sprintf("rev-%d", rt.rev), Flows: rt.state})
+			if !rt.pending {
+				// The other client wins the race right after the read.
+				rt.external++
+				rt.state = rt.other(rt.state, rt.external)
+				rt.rev++
+				rt.pending = true
+			}
+			rt.mu.Unlock()
+			_, _ = w.Write(body)
+		case r.Method == http.MethodPost && r.URL.Path == "/flows":
+			var body revisionedFlows
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decoding deployment: %v", err)
+			}
+			rt.mu.Lock()
+			defer rt.mu.Unlock()
+			if body.Rev != fmt.Sprintf("rev-%d", rt.rev) {
+				rt.stale++
+				http.Error(w, `{"code":"version_mismatch"}`, http.StatusConflict)
+				return
+			}
+			rt.state, rt.rev, rt.pending = body.Flows, rt.rev+1, false
+			rt.accepted++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected", http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(rt.server.Close)
+	return rt
+}
+
+// setNodeField returns the configuration with one node's string field replaced.
+func setNodeField(t *testing.T, state []json.RawMessage, id, key, value string) []json.RawMessage {
+	t.Helper()
+	out := make([]json.RawMessage, 0, len(state))
+	for _, raw := range state {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Errorf("decoding entry: %v", err)
+			out = append(out, raw)
+			continue
+		}
+		if nodeID(m) == id {
+			m[key], _ = json.Marshal(value)
+			raw, _ = json.Marshal(m)
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+// TestConcurrentSingleFlowWritesConverge covers issue #453's acceptance
+// criteria: 24 single-flow writes on different nodes all succeed, none is
+// lost, and the other client's own change survives them all.
+func TestConcurrentSingleFlowWritesConverge(t *testing.T) {
+	const writers = 24
+	entries := []string{`{"id":"tabA","type":"tab","label":"A"}`}
+	for i := 0; i < writers; i++ {
+		entries = append(entries, fmt.Sprintf(
+			`{"id":"n%d","type":"inject","z":"tabA","x":%d,"y":1,"name":"base","wires":[]}`, i, i))
+	}
+	entries = append(entries, `{"id":"ext","type":"debug","z":"tabA","x":0,"y":2,"name":"base"}`)
+	rt := newRevisionConflictRuntime(t, "["+strings.Join(entries, ",")+"]",
+		func(state []json.RawMessage, round int) []json.RawMessage {
+			// A change on a node no write targets: it must survive every write.
+			return setNodeField(t, state, "ext", "name", fmt.Sprintf("external-%d", round))
+		})
+	c := clientWithBackup(t, rt.server.URL)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			patch := map[string]json.RawMessage{"name": json.RawMessage(fmt.Sprintf(`"writer-%d"`, i))}
+			if err := c.UpdateNode(context.Background(), "tabA", fmt.Sprintf("n%d", i), patch); err != nil {
+				errs <- fmt.Errorf("node n%d: %w", i, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent UpdateNode failed: %v", err)
+	}
+
+	rt.mu.Lock()
+	final, stale, accepted, external := rt.state, rt.stale, rt.accepted, rt.external
+	rt.mu.Unlock()
+	byID := map[string]map[string]any{}
+	for _, raw := range final {
+		var m map[string]any
+		_ = json.Unmarshal(raw, &m)
+		byID[fmt.Sprint(m["id"])] = m
+	}
+	for i := 0; i < writers; i++ {
+		if got := byID[fmt.Sprintf("n%d", i)]["name"]; got != fmt.Sprintf("writer-%d", i) {
+			t.Errorf("write on n%d was lost: name = %v, want writer-%d", i, got, i)
+		}
+	}
+	if got := byID["ext"]["name"]; got != fmt.Sprintf("external-%d", external) {
+		t.Errorf("the other client's change was lost: ext name = %v, want external-%d", got, external)
+	}
+	if accepted != writers {
+		t.Errorf("accepted deployments = %d, want %d", accepted, writers)
+	}
+	if stale != writers {
+		t.Errorf("refused deployments = %d, want %d (every write meets one conflict)", stale, writers)
 	}
 }
 

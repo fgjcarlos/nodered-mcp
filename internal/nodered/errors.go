@@ -10,6 +10,26 @@ type TransportError struct {
 func (e *TransportError) Error() string { return e.Err.Error() }
 func (e *TransportError) Unwrap() error { return e.Err }
 
+// FlowConflictError reports that another client kept changing the flow under
+// a single-flow write, so the write was not redeployed over it (issue #453).
+//
+// Each refused attempt was answered with 409 version_mismatch, which is the
+// runtime's deterministic refusal: nothing was applied. Attempts says how many
+// deployments were refused. The wrapped cause keeps that last *APIError, so
+// the 409 status stays inspectable.
+type FlowConflictError struct {
+	Attempts int
+	Cause    error
+}
+
+// Error is the whole operator-facing message on purpose: it says what happened
+// and what to do, without the runtime's raw 409 in the way.
+func (e *FlowConflictError) Error() string {
+	return "another client modified the flows; retry"
+}
+
+func (e *FlowConflictError) Unwrap() error { return e.Cause }
+
 // WriteLockRefusedError reports that a mutation gave up waiting for the
 // client write lock because the caller's context was done (issue #347).
 //
