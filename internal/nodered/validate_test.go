@@ -392,6 +392,47 @@ func TestValidateFlow_BadZ(t *testing.T) {
 	}
 }
 
+// TestValidateFlow_ProvisionalZOnCreateShape covers issue #452: a tab
+// document that declares no tab id of its own is the shape create_flow
+// takes. Node-RED assigns the new tab id on POST and rewrites every z to
+// match (see validateZRefsInFlow), so the z such a document carries is
+// provisional and must not be reported as bad_z. The validator used to
+// compare it against the empty tab id and announce "the runtime will
+// crash" for a document that deploys fine.
+func TestValidateFlow_ProvisionalZOnCreateShape(t *testing.T) {
+	cases := map[string]string{
+		"no tab id": `{
+			"label":"Home",
+			"nodes":[
+				{"id":"n1","type":"inject","z":"tabA","x":100,"y":80,"wires":[]}
+			]
+		}`,
+		"empty tab id": `{
+			"id":"","label":"Home",
+			"nodes":[
+				{"id":"n1","type":"inject","z":"tabA","x":100,"y":80,"wires":[]}
+			]
+		}`,
+		"config node": `{
+			"label":"Home",
+			"nodes":[
+				{"id":"n1","type":"mqtt in","z":"tabA","x":100,"y":80,"wires":[]}
+			],
+			"configs":[
+				{"id":"b1","type":"mqtt-broker","z":"tabA","broker":"localhost"}
+			]
+		}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			issues := ValidateFlow(RawFlow(body))
+			if len(issues) != 0 {
+				t.Fatalf("expected a provisional z to produce no issues, got %d: %+v", len(issues), issues)
+			}
+		})
+	}
+}
+
 // TestValidateFlow_BadZAlsoRejectedByWritePath is the wire-up test for
 // issue #99: the validator and the update_flow write path must agree, so
 // a flow the validator flags must also be refused by validateZRefsInFlow
