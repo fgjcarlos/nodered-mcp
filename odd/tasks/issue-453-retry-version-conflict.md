@@ -60,8 +60,12 @@ L6. Independent verifier (own scratch copy of the worktree against base `4e9aa81
 
 L7. The verifier proposed one durable MCP-surface regression; a second worker added `internal/mcp/issue453_conflict_message_test.go` (`TestUpdateNodeConflictExhaustionIsVisibleOnTheToolSurface`), RED on the base (1 POST, raw 409 text), GREEN on the branch (`updating node: another client modified the flows; retry`, 3 POSTs). Parent re-ran it plus the nodered concurrency/conflict set: both ok.
 
-L8. Slice boundary: `5d49fd4` holds the behavior and its regressions (554 authored lines, above the ~400 heuristic because the retry loop, the guard and the four regressions travel together); the documentation and this record ship as the second slice. Delivery shape is undecided: the branch is local and unpushed, and no PR was requested.
+L8. Slice boundary: `5d49fd4` holds the behavior and its regressions (554 authored lines, above the ~400 heuristic because the retry loop, the guard and the four regressions travel together); the documentation and this record ship in the following slices.
+
+L10. User request verbatim: "Añade esa línea a la documentación y abre PR." — `docs/tools.md` and `docs/es/tools.md` now state that the same-node guard compares the whole watched node, so a concurrent change to a different property of that same node also stops the retry and no per-property merge is attempted. That whole-node comparison without a per-property merge is the documented limit.
 
 L9. Known limits recorded by the workers and accepted: each attempt writes its own pre-write backup (up to 3 per exhausted edit); whole-configuration writes (`update_flow`, `set_flows`, `restore_backup`) still fail closed on the first 409; the tool layer prefixes `updating node: ` and does not display the attempt count, which stays on the error chain.
+
+L11. Published: branch `fix/issue-453-retry-version-conflict` pushed to origin and PR #480 opened against `main` (https://github.com/fgjcarlos/nodered-mcp/pull/480) with `Closes #453`. Local checks before the push: full `go test ./...`, `bash scripts/complexity-check.sh` OK. Native review stays off by the user's earlier decision for this clone.
 
 L10. User request verbatim: "Añade esa línea a la documentación y abre PR." — `docs/tools.md` and `docs/es/tools.md` now state that the same-node guard compares the whole watched node, so a concurrent change to a different property of that same node also stops the retry and no per-property merge is attempted. That whole-node comparison without a per-property merge is the documented limit.
