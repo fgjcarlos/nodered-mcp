@@ -2,16 +2,15 @@ package mcp
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestSetContext_RequiresExplicitPathOptIn(t *testing.T) {
-	rt := &helperRuntime{}
-	h := httptest.NewServer(http.HandlerFunc(rt.serve))
+	rt := &contextRuntime{}
+	h := httptest.NewServer(rt)
 	defer h.Close()
-	s := newTestServerAt(t, h.URL, t.TempDir())
+	s := newTestContextServerAt(t, h.URL, t.TempDir())
 	for _, key := range []string{"a.b[0]", "a[0]"} {
 		for _, path := range []any{nil, false, "true"} {
 			args := map[string]any{"scope": "global", "key": key, "value": "42"}
@@ -25,8 +24,8 @@ func TestSetContext_RequiresExplicitPathOptIn(t *testing.T) {
 		}
 	}
 	rt.mu.Lock()
-	if rt.creates != 0 || rt.injects != 0 || len(rt.items) != 0 {
-		t.Errorf("rejected calls changed runtime: creates=%d injects=%d entries=%d", rt.creates, rt.injects, len(rt.items))
+	if len(rt.deployed) != 0 || rt.injects != 0 || len(rt.flows) != 0 {
+		t.Errorf("rejected calls changed runtime: deploys=%d injects=%d entries=%d", len(rt.deployed), rt.injects, len(rt.flows))
 	}
 	rt.mu.Unlock()
 	result, err := callHelperTool(context.Background(), s, "set_context", map[string]any{

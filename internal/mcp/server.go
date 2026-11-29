@@ -65,20 +65,8 @@ type Server struct {
 	// crash the runtime on some Node-RED versions.
 	statusTail *nodered.StatusTail
 
-	// ctxHelper tracks the on-runtime helper backing the set_context tool
-	// (issue #52). It is provisioned lazily on the first set_context call
-	// and reused across calls — the same inject + function node pair stays
-	// in the flow config until the operator deletes the flow tab.
-	//
-	// ctxHelperMu is the single shared synchronization point for the
-	// helper lifecycle: pointer publication, metadata writes, and
-	// restore-side invalidation. Issue #310. It is a context-aware
-	// mutex: the wait is abandoned when the caller's context is done
-	// (issue #347). Every set_context path and
-	// every restore_backup that touches ctxHelper must take this lock;
-	// see ensureSetContextHelper for the lock-ordering contract with
-	// nodered.Client.writeMu.
-	ctxHelper   *setContextHelper
+	// Serialize temporary context helper deployment, dispatch and cleanup
+	// with all writes from this MCP server, including backup restores.
 	ctxHelperMu helperMutex
 
 	// denylist reports whether a given node type is forbidden by the

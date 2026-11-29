@@ -156,7 +156,29 @@ func clipboardParam(req mcp.CallToolRequest, key string) (json.RawMessage, error
 	}
 }
 
-// extractFlowIDFromCreateResponse is no longer needed here — the
-// shared extractFlowID helper in setcontext.go handles the same
-// response shape (nested tab object or flat-array element) and
-// returns a clean id or a typed error.
+// extractFlowID pulls the id out of a CreateFlow response. The
+// response shape is the same nested tab document POST /flow accepted
+// (or sometimes a flat-array element from the API v1 shape), so the
+// only key we care about is "id". An error here means the runtime
+// returned something we cannot recognise — better to surface that
+// than to proceed with an empty id that AddNode would 404 on.
+func extractFlowID(raw nodered.RawFlow) (string, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err == nil {
+		var id string
+		if err := json.Unmarshal(doc["id"], &id); err == nil && id != "" {
+			return id, nil
+		}
+	}
+	// Some Node-RED versions return the flat-array element instead:
+	// {"type":"tab","id":"...","label":"..."}.
+	var flat struct {
+		Type  string `json:"type"`
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal(raw, &flat); err == nil && flat.ID != "" {
+		return flat.ID, nil
+	}
+	return "", fmt.Errorf("response has no id: %s", string(raw))
+}

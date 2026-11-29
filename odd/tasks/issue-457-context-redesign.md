@@ -1,6 +1,6 @@
 # Issue #457 — Node-RED context redesign
 Base: `origin/main` at `5014616`. Local implementation; publishing not requested.
-Delivery: ask-on-risk if later publishing; forecast ~600 authored lines across the three work units (advisory, not a cap).
+Delivery: `feature-branch-chain` selected for issue #457. The draft tracker `feat/issue-457-context-tracker` (`9e787d9`) targets `main`; review the child branches against their immediate bases. The writer slice exceeds the advisory review budget chiefly through deletions of the obsolete helper and its fixtures.
 
 ## Specs
 
@@ -21,8 +21,14 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 ## Tasks
 
 - T1 — S3 — inline: independent, small path validation — `2374966`, verified.
-- T2 — S4 — inline: decoded read contract; shares tool registry and translation surfaces with T1/T3 — commit pending.
-- T3 — S1–S2 — inline: single context lifecycle unit; shares tool registry and translation surfaces with T1/T2 — commit pending.
+- T2 — S4 — inline: decoded read contract; shares tool registry and translation surfaces with T1/T3 — `5ba94b5`, verified.
+- T3 — S1–S2 — inline: single context lifecycle unit; local checks passed; isolated verifier inspection passed, but independent Go execution is blocked on cached dependencies — `18ddfac` (unpublished).
+
+## Review boundaries
+
+- `feat/issue-457-context-tracker` → `fix/issue-457-context-paths`: T1 at `2dd7318`.
+- `fix/issue-457-context-paths` → `fix/issue-457-context-reads`: T2 at `51d4972`.
+- `fix/issue-457-context-reads` → `feat/issue-457-context-writes`: T3 at `c32045a`, plus verification and delivery notes.
 
 ## Log
 
@@ -31,3 +37,7 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 - L3: User selected “No reiniciar nodos existentes (recomendado)”. Validate nodes-only deployment on isolated Node-RED with real existing nodes; fail closed rather than fall back to a tab deploy.
 - L4: Isolated Node-RED 5.0.9 baseline reproduced every reported symptom via MCP: remaining helper tab, refused real tab, unintended `a.b[0]` write, and mismatching encoded read shapes. Split the independently verifiable path rule into its own work unit while preparing the lifecycle change.
 - L5: S3 RED: rejected calls created 1 helper and dispatched 6 writes before the fix. GREEN: focused test, `go test ./... -count=1` and `git diff --check` passed. Engram search unavailable (runtime contract); repository document is the recovery record.
+- L6: S4 RED: the real/fixture runtime returned a keyed preview versus a store-keyed preview map; the focused test reproduced both mismatches and missing-value shape. GREEN: both record shapes, existing unknown/empty IDs, full Go suite and whitespace checks passed.
+- L7: Native Node-RED 5.0.9 nodes-only probe confirmed a preexisting function read `42` from its own tab after install and cleanup and had started only once. The T3 public-tool regression was RED before the change. The MCP stdio probe with isolated Node-RED 5.0.9 and `adminAuth` passed afterward: existing function read `42`, start count stayed 1, no added entries remained on disk, path opt-in worked, keyed and list responses decoded correctly.
+- L8: Full Go suite, scoped race detector, `go vet`, `gofmt` and `git diff --check` passed. Differential public MCP calls `import_flow` and `restore_backup` preserved exact stdout, stderr, exit status and HTTP write payloads.
+- L9: Independent verifier inspected S1–S4 and found no blocking code defect. Its initial scratch preparation failed on the abbreviated baseline; the corrected full baseline prepared successfully and passed `git diff --check`, but the focused test did not start because required modules were absent from the verifier's offline cache. No further check attempt was authorized.
