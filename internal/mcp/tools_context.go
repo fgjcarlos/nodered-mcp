@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -49,13 +48,9 @@ func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) 
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	key, err := req.RequireString("key")
+	key, err := requireContextWriteKey(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
-	}
-	path, _ := req.GetArguments()["path"].(bool)
-	if strings.ContainsAny(key, ".[") && !path {
-		return mcp.NewToolResultError(`key contains "." or "["; pass path: true to write a context path`), nil
 	}
 	value, err := req.RequireString("value")
 	if err != nil {
@@ -68,6 +63,10 @@ func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) 
 	if !json.Valid([]byte(value)) {
 		return mcp.NewToolResultError(`value is not valid JSON; pass it as a JSON-encoded string`), nil
 	}
+	return s.writeContext(ctx, scope, id, key, json.RawMessage(value))
+}
+
+func (s *Server) writeContext(ctx context.Context, scope, id, key string, value json.RawMessage) (*mcp.CallToolResult, error) {
 	if scope == "flow" && id == "" {
 		return mcp.NewToolResultError(`scope "flow" requires an id (the target flow tab id)`), nil
 	}
@@ -84,7 +83,7 @@ func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) 
 		return mcp.NewToolResultError("waiting for context helper lock: " + err.Error() + "; no action was started"), nil
 	}
 	defer s.ctxHelperMu.Unlock()
-	if err := s.nrClient.SetContext(ctx, scope, id, key, json.RawMessage(value)); err != nil {
+	if err := s.nrClient.SetContext(ctx, scope, id, key, value); err != nil {
 		return toolResultError(err, fmt.Sprintf("setting context: %v", err))
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("Set context %s key %q. Temporary helper removed.", scope, key)), nil
