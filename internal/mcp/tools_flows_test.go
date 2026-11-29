@@ -31,6 +31,57 @@ func serverWithMock(t *testing.T, h http.HandlerFunc) (*Server, *httptest.Server
 	return New(c, Options{Version: "test"}), srv
 }
 
+func TestIssue455_GranularEditErrors(t *testing.T) {
+	const snapshot = `{"rev":"r1","flows":[
+		{"id":"source","type":"tab","label":"Source"},
+		{"id":"destination","type":"tab","label":"Destination"},
+		{"id":"local","type":"debug","z":"source","x":1,"y":1,"wires":[]},
+		{"id":"taken","type":"debug","z":"destination","x":1,"y":1,"wires":[]}
+	]}`
+	for _, tt := range []struct {
+		name, tool, id, properties, want string
+	}{
+		{"duplicate in another tab", "add_node", "taken", "", `adding node: Id "taken" already exists in tab "Destination" (id "destination"); use a fresh id`},
+		{"move to another tab", "update_node", "local", `{"z":"destination"}`, `updating node: update_node cannot move node "local" to tab "Destination" (id "destination"); use delete_node + add_node`},
+		{"duplicate in the same tab", "add_node", "local", "", `adding node: a node with id "local" already exists in this flow`},
+		{"unknown destination", "update_node", "local", `{"z":"unknown"}`, `updating node: node "local" (debug): references z="unknown" which is neither the owning tab nor an existing node in this flow: Node-RED's runtime will crash on deploy with 'Cannot read properties of undefined (reading wires)' if this is written`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := serverWithMock(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/flows" {
+					t.Errorf("rejected edit made unexpected request: %s %s", r.Method, r.URL.Path)
+					http.Error(w, "unexpected request", http.StatusMethodNotAllowed)
+					return
+				}
+				_, _ = w.Write([]byte(snapshot))
+			})
+			args := map[string]any{"flow_id": "source"}
+			if tt.tool == "add_node" {
+				args["node"] = map[string]any{"id": tt.id, "type": "debug", "z": "source", "x": 1, "y": 1, "wires": []any{}}
+			} else {
+				args["node_id"], args["properties"] = tt.id, tt.properties
+			}
+			response := registeredToolCall(t, s, tt.tool, args)
+			var envelope struct {
+				Error  json.RawMessage `json:"error"`
+				Result struct {
+					IsError bool `json:"isError"`
+					Content []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(response, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if got := envelope.Result.Content; envelope.Error != nil || !envelope.Result.IsError || len(got) != 1 || got[0].Type != "text" || got[0].Text != tt.want {
+				t.Errorf("want MCP tool error %q, got %s", tt.want, response)
+			}
+		})
+	}
+}
+
 // serverWithMockVersionProbe is serverWithMock for the fixtures that
 // exercise the Node-RED version detection: they mock GET /settings
 // and expect the probe to reach it. Every other fixture opts out of

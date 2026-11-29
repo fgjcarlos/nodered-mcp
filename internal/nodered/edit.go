@@ -222,6 +222,25 @@ func (c *Client) AddNode(ctx context.Context, flowID string, node json.RawMessag
 		if err != nil {
 			return nil, err
 		}
+		decoded, err := flowEntry(node)
+		if err != nil {
+			return nil, err
+		}
+		id := nodeID(decoded)
+		if raw, found := flowEntryByID(flows, id); found {
+			existing, err := flowEntry(raw)
+			if err != nil {
+				return nil, err
+			}
+			owner := existing
+			if nodeType(existing) != "tab" {
+				ownerRaw, _ := flowEntryByID(flows, stringField(existing, "z"))
+				owner, _ = flowEntry(ownerRaw)
+			}
+			if nodeType(owner) == "tab" && nodeID(owner) != flowID {
+				return nil, fmt.Errorf("Id %q already exists in tab %q (id %q); use a fresh id", id, stringField(owner, "label"), nodeID(owner))
+			}
+		}
 		return next, c.validateRegisteredNodeTypes(ctx, node, flows)
 	})
 }
@@ -239,7 +258,7 @@ func (c *Client) UpdateNode(ctx context.Context, flowID, nodeID string, patch ma
 		}
 	}
 	return c.editFlow(ctx, flowID, flowEditTarget{watch: []string{nodeID}}, func(f RawFlow, flows []json.RawMessage) (RawFlow, error) {
-		next, err := UpdateNodeInFlow(f, nodeID, patch)
+		next, err := updateNodeInFlow(f, nodeID, patch, flows)
 		if err != nil {
 			return nil, err
 		}
@@ -519,6 +538,10 @@ func stringField(m map[string]json.RawMessage, key string) string {
 // patch are replaced; every other property — including ones this package knows
 // nothing about — is left byte-for-byte intact.
 func UpdateNodeInFlow(flow RawFlow, id string, patch map[string]json.RawMessage) (RawFlow, error) {
+	return updateNodeInFlow(flow, id, patch, nil)
+}
+
+func updateNodeInFlow(flow RawFlow, id string, patch map[string]json.RawMessage, flows []json.RawMessage) (RawFlow, error) {
 	if id == "" {
 		return nil, fmt.Errorf("node id is required")
 	}
@@ -555,7 +578,14 @@ func UpdateNodeInFlow(flow RawFlow, id string, patch map[string]json.RawMessage)
 	// or any existing node in this flow. Node-RED silently rewrites such
 	// z to the owning tab id, which loses the wire the model intended —
 	// issue #99. Same check AddNodeToFlow runs on the new-node path.
-	if err := validateZRef(doc, stringField(node, "z")); err != nil {
+	z := stringField(node, "z")
+	if err := validateZRef(doc, z); err != nil {
+		if tabRaw, found := flowEntryByID(flows, z); found {
+			tab, _ := flowEntry(tabRaw)
+			if nodeType(tab) == "tab" {
+				return nil, fmt.Errorf("update_node cannot move node %q to tab %q (id %q); use delete_node + add_node", id, stringField(tab, "label"), z)
+			}
+		}
 		return nil, fmt.Errorf("node %q (%s): %w", id, nodeType(node), err)
 	}
 	if err := validateUpdatedGroup(doc, node, patch); err != nil {
