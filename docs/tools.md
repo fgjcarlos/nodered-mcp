@@ -528,7 +528,7 @@ Example requests:
 | `get_settings` | `GET /settings` | read | |
 | `get_diagnostics` | `GET /diagnostics` | read | Requires Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requires Node-RED ≥3.0.0; not gated by `runtimeState` |
-| `get_context` | `GET /context/...` | read | editor-api, no stability contract |
+| `get_context` | `GET /context/...` | read | Returns a JSON array of `{key, value, store}` records. With `key`, reads the default store; without it, lists all stores. No values: `[]`. |
 | `set_context` | `GET /flows`, `POST /flow`, `POST /inject/:id` | write | Verified persistent inject/function helper. Keys containing `.` or `[` require `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects |
 | `get_runtime_logs` | journal / stream | read | |
