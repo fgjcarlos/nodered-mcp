@@ -20,7 +20,7 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 
 ## Tasks
 
-- T1 — S3 — inline: independent, small path validation — commit pending.
+- T1 — S3 — inline: independent, small path validation — `2374966`, verified.
 - T2 — S4 — inline: decoded read contract; shares tool registry and translation surfaces with T1/T3 — commit pending.
 - T3 — S1–S2 — inline: single context lifecycle unit; shares tool registry and translation surfaces with T1/T2 — commit pending.
 
@@ -30,3 +30,4 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 - L2: PR #484 merge verified at `5014616`; #456 closed as completed. Explorer confirmed stock Node-RED has no native context write endpoint and a function in a tab cannot write context private to a different node. Node reads remain available; unsupported node writes get an explicit error. The existing `flows` deployment mode is unsuitable for S2 because it can restart the tab.
 - L3: User selected “No reiniciar nodos existentes (recomendado)”. Validate nodes-only deployment on isolated Node-RED with real existing nodes; fail closed rather than fall back to a tab deploy.
 - L4: Isolated Node-RED 5.0.9 baseline reproduced every reported symptom via MCP: remaining helper tab, refused real tab, unintended `a.b[0]` write, and mismatching encoded read shapes. Split the independently verifiable path rule into its own work unit while preparing the lifecycle change.
+- L5: S3 RED: rejected calls created 1 helper and dispatched 6 writes before the fix. GREEN: focused test, `go test ./... -count=1` and `git diff --check` passed. Engram search unavailable (runtime contract); repository document is the recovery record.

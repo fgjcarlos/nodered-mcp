@@ -681,8 +681,9 @@ func (s *Server) registerTools() {
 				"earlier. Use this when a flow's logic reads right but its behaviour is "+
 				"wrong.\n\n"+
 				"Scope \"global\" is instance-wide. Scope \"flow\" needs the tab id, and "+
-				"\"node\" needs the node id. Omit key to read the whole store. Values come "+
-				"back keyed by store name, each with its value and type. Read-only: the "+
+				"\"node\" needs the node id. Omit key to read all stores; a key reads from "+
+				"the default store. Both return an array of {key, value, store} records "+
+				"with decoded JSON values. No results are returned as []. Read-only: the "+
 				"Node-RED admin API exposes no way to write context; use set_context for that.",
 		),
 		mcp.WithString("scope", mcp.Required(),

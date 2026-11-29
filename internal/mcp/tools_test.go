@@ -2373,7 +2373,7 @@ func TestHandleGetContext_NonExistentNodeId(t *testing.T) {
 
 // TestHandleGetContext_ExistingNodeWithNoContext covers issue #105: when the
 // node exists in the deployment but has no context stored, the handler must
-// return the empty-context success message — not an error.
+// return an empty list — not an error.
 func TestHandleGetContext_ExistingNodeWithNoContext(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -2415,8 +2415,8 @@ func TestHandleGetContext_ExistingNodeWithNoContext(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "No context values") {
-		t.Errorf("expected empty-context message, got %q", tc.Text)
+	if tc.Text != "```json\n[]\n```" {
+		t.Errorf("expected an empty list, got %q", tc.Text)
 	}
 }
 

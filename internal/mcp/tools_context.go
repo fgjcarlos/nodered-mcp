@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -25,39 +24,22 @@ func (s *Server) handleGetContext(ctx context.Context, req mcp.CallToolRequest) 
 		slog.Error("get_context failed", "error", err, "scope", scope, "id", id)
 		return toolResultError(err, fmt.Sprintf("reading context: %v", err))
 	}
-	// An empty store is a legitimate answer and a common one. Saying so beats
-	// returning "{}" and letting the model read it as a failure.
-	if trimmed := strings.TrimSpace(string(raw)); trimmed == "" || trimmed == "{}" || trimmed == `{"memory":{}}` {
-		// For node/flow scope, verify the id actually exists so a typo'd id
-		// surfaces as "not found" rather than silently looking like empty context.
-		// (Node-RED returns HTTP 200 {} for any unknown id — issue #105.)
-		if (scope == "node" || scope == "flow") && id != "" {
-			exists, lookupErr := s.nrClient.NodeExists(ctx, id)
-			if lookupErr == nil && !exists {
-				return mcp.NewToolResultError(fmt.Sprintf(
-					"%s id %q not found in current deployment", scope, id,
-				)), nil
-			}
+	records, err := s.contextRecords(ctx, raw, key)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("decoding context: %v", err)), nil
+	}
+	// Node-RED can return an empty response for a nonexistent id (issue #105).
+	if len(records) == 0 && scope != "global" && id != "" {
+		exists, lookupErr := s.nrClient.NodeExists(ctx, id)
+		if lookupErr == nil && !exists {
+			return mcp.NewToolResultError(fmt.Sprintf("%s id %q not found in current deployment", scope, id)), nil
 		}
-		return mcp.NewToolResultText(fmt.Sprintf(
-			"No context values are set for scope %q%s.", scope, describeContextTarget(id, key),
-		)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s\n```", prettyJSON(raw))), nil
-}
-
-// describeContextTarget renders the id/key part of a context message, so the
-// empty-store reply names exactly what was looked up.
-func describeContextTarget(id, key string) string {
-	switch {
-	case id != "" && key != "":
-		return fmt.Sprintf(" (id %q, key %q)", id, key)
-	case id != "":
-		return fmt.Sprintf(" (id %q)", id)
-	case key != "":
-		return fmt.Sprintf(" (key %q)", key)
+	payload, err := json.MarshalIndent(records, "", "  ")
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("encoding context: %v", err)), nil
 	}
-	return ""
+	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s\n```", payload)), nil
 }
 
 // handleSetContext writes to Node-RED context via the managed helper.

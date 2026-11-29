@@ -564,7 +564,7 @@ Ejemplos de peticiones:
 | `get_settings` | `GET /settings` | read | |
 | `get_diagnostics` | `GET /diagnostics` | read | Requiere Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requiere Node-RED ≥3.0.0; no depende de `runtimeState` |
-| `get_context` | `GET /context/...` | read | editor-api, sin contrato de estabilidad |
+| `get_context` | `GET /context/...` | read | Devuelve un arreglo JSON de registros `{key, value, store}`. Con `key`, consulta el almacén predeterminado; sin `key`, lista todos. Si no hay valores, devuelve `[]`. |
 | `set_context` | `GET /flows`, `POST /flow`, `POST /inject/:id` | write | Ayudante inject/function verificado y persistente. Las claves con `.` o `[` requieren `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta |
 | `get_runtime_logs` | journal / stream | read | |
