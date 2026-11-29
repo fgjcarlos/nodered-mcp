@@ -728,7 +728,8 @@ func (s *Server) registerTools() {
 		mcp.WithString("id",
 			mcp.Description("Flow tab id (for scope \"flow\") or node id (for scope \"node\"). Required for non-global scopes; ignored for \"global\".")),
 		mcp.WithString("key", mcp.Required(),
-			mcp.Description("The context key to set.")),
+			mcp.Description("The context key to set. Keys containing . or [ require path: true.")),
+		mcp.WithBoolean("path", mcp.Description("Opt in to writing a dotted or bracketed context path.")),
 		mcp.WithString("value", mcp.Required(),
 			mcp.Description(`The value to store, as a JSON-encoded string: "42", "\"hello\"", "[1,2,3]", "{\"a\":1}", "true", "null". Anything json.Unmarshal accepts.`)),
 	)
