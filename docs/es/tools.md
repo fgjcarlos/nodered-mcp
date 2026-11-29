@@ -349,6 +349,12 @@ y `get_context` y `set_context` siguen usando `id` para los ámbitos de flujo y 
 | `delete_subflow` | `PUT /flow/global` | write | Rechaza mientras la definición siga instanciada |
 | `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` no puede tener más puertos que salidas tiene el subflujo |
 
+`GET /flow/global` añade `_users` (referencias de ejecución) a los nodos de
+configuración globales, incluso si no se usan. Reenviar ese campo en
+`PUT /flow/global` puede guardarlo en `flows.json`. Las escrituras de subflujos
+por ese endpoint omiten `_users` de esos nodos; `diff_flows` lo ignora tanto en
+los flujos activos como en las copias de seguridad anteriores.
+
 ### Eliminar la definición de un subflujo
 
 `delete_subflow` se niega a borrar una definición que todavía está
@@ -567,7 +573,7 @@ Ejemplos de peticiones:
 | `get_node_status` | `/comms` WebSocket | read | |
 | `set_flows_state` | `POST /flows/state` | write | Requiere `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
-| `diff_flows` | local + `GET /flows` | read | |
+| `diff_flows` | local + `GET /flows` | read | Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
 | `restore_backup` | `POST /flows` | write | Primero se valida estructuralmente la copia de seguridad; `force=true` omite solo las comprobaciones estructurales, no la validación de sintaxis de funciones |
 
 ## Recuperación del ayudante de contexto

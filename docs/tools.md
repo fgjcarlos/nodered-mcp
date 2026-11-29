@@ -317,6 +317,11 @@ and `set_context` still use `id` for flow and node scopes.
 | `delete_subflow` | `PUT /flow/global` | write | Refuses while the definition is still instantiated |
 | `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` may not have more ports than the subflow has outputs |
 
+`GET /flow/global` adds `_users` (runtime references) to global config nodes,
+including unused nodes. Echoing that field in `PUT /flow/global` can persist it
+in `flows.json`. Subflow writes through that endpoint omit `_users` from those
+nodes; `diff_flows` ignores it in both live flows and older backups.
+
 ### Deleting a subflow definition
 
 `delete_subflow` refuses to delete a definition that is still
@@ -532,7 +537,7 @@ Example requests:
 | `get_node_status` | `/comms` WebSocket | read | |
 | `set_flows_state` | `POST /flows/state` | write | Requires `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
-| `diff_flows` | local + `GET /flows` | read | |
+| `diff_flows` | local + `GET /flows` | read | Ignores runtime `_users` metadata on global config nodes |
 | `restore_backup` | `POST /flows` | write | The backup is structurally validated first; `force=true` skips structural checks only, not function syntax validation |
 
 ## Context helper recovery
