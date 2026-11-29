@@ -700,39 +700,20 @@ func (s *Server) registerTools() {
 	// ---- set_context ----------------------------------------------------
 	setContext := mcp.NewTool("set_context",
 		mcp.WithDescription(
-			"Write to Node-RED context: the state flows keep between messages.\n\n"+
-				"The admin API exposes no way to write context (it only reads it via get_context), "+
-				"so this tool installs a small helper on the runtime on first use: a single flow tab "+
-				"named \"__mcp_context_helper__\" containing one inject node wired to one function "+
-				"node. Each call dispatches a payload to that helper. The helper is reused across "+
-				"calls and MCP process restarts after verifying its code, wiring and ownership with GET /flows. "+
-				"A missing or edited helper is replaced with a complete tab in one deployment, using "+
-				"non-colliding node IDs. Existing edited tabs are not deleted. Do not edit the helper "+
-				"concurrently through another client while set_context is running.\n\n"+
-				"Scope \"global\" is instance-wide. Scope \"flow\" writes to the helper's own "+
-				"flow context (Node-RED has no runtime API to write another tab's flow context "+
-				"from a single function node). Scope \"node\" writes to the helper's function "+
-				"node's own context — pass the helper's function id (visible via list_flows as "+
-				"\"__mcp_context_helper_set__\") to get_context to read it back. The \"id\" arg "+
-				"is required for scope \"flow\" and \"node\" and must match the helper's runtime id — "+
-				"call list_flows to find it (look for the tab labelled \"__mcp_context_helper__\").\n\n"+
-				"Pass \"value\" as a JSON-encoded string (objects, arrays, numbers, booleans, "+
-				"strings, null — all accepted). It is parsed server-side and stored as the "+
-				"corresponding JS value in the context store.\n\n"+
-				"To write multiple keys, call set_context once per key (the issue's out-of-scope "+
-				"item; we do not batch). Read back what you wrote with get_context.",
+			"Write to the default Node-RED context store on a detected Node-RED 5.x runtime. "+
+				"Scope global uses a temporary tab; scope flow requires the id of an enabled target tab "+
+				"and installs two temporary nodes there. Node scope is read-only via get_context. "+
+				"Only the temporary entries are deployed (nodes-only, never a tab restart). "+
+				"The helper is removed after the write; an error reports any unconfirmed outcome or failed cleanup. "+
+				"Both deployments take a backup. Avoid concurrent editor changes while this tool runs. "+backupRecoveryWarning,
 		),
 		mcp.WithString("scope", mcp.Required(),
-			mcp.Description("\"global\", \"flow\", or \"node\"."),
-			mcp.Enum("global", "flow", "node"),
-		),
-		mcp.WithString("id",
-			mcp.Description("Flow tab id (for scope \"flow\") or node id (for scope \"node\"). Required for non-global scopes; ignored for \"global\".")),
+			mcp.Description("Global or flow context."), mcp.Enum("global", "flow")),
+		mcp.WithString("id", mcp.Description("Target tab id, required for flow scope; ignored for global.")),
 		mcp.WithString("key", mcp.Required(),
 			mcp.Description("The context key to set. Keys containing . or [ require path: true.")),
 		mcp.WithBoolean("path", mcp.Description("Opt in to writing a dotted or bracketed context path.")),
-		mcp.WithString("value", mcp.Required(),
-			mcp.Description(`The value to store, as a JSON-encoded string: "42", "\"hello\"", "[1,2,3]", "{\"a\":1}", "true", "null". Anything json.Unmarshal accepts.`)),
+		mcp.WithString("value", mcp.Required(), mcp.Description(`The value as a JSON-encoded string, e.g. "42", "\"hello\"", or "{\"a\":1}".`)),
 	)
 	s.addWriteTool(setContext, s.handleSetContext)
 

@@ -19,7 +19,7 @@ you have to decide whether a particular operation is safe to allow.
 - [Flows](#flows)
 - [Palette](#palette)
 - [Runtime, diagnostics, recovery](#runtime-diagnostics-recovery)
-- [Context helper recovery](#context-helper-recovery)
+- [Context helper lifecycle](#context-helper-lifecycle)
 - [Resources (3)](#resources-3)
 - [Prompts (2)](#prompts-2)
 - [Node-RED version detection](#node-red-version-detection)
@@ -237,11 +237,9 @@ their successful responses.
 
 The palette tools and `inject_node` do not advertise these limits: the palette
 changes the installed modules and `inject_node` fires a message, and neither
-changes the flow configuration. `set_context` does not advertise them either,
-even though provisioning its helper tab is a flow-configuration write: the
-tool writes into the helper's context, and only provisioning the helper tab
-touches the flows. No additional filesystem or secret access is granted to the
-MCP server.
+changes the flow configuration. `set_context` takes backups for both helper
+deployments; those backups do not contain runtime context values. No additional
+filesystem or secret access is granted to the MCP server.
 
 ### Which writes snapshot the flow configuration
 
@@ -259,7 +257,7 @@ proceed.
   `instantiate_subflow`;
 - the runtime state: `set_flows_state` (it starts or stops the runtime, and
   snapshots the configuration before it does);
-- the `set_context` helper, when the call has to provision its tab.
+- `set_context`, before installing and removing its temporary helper.
 
 **Takes no snapshot:**
 
@@ -529,7 +527,7 @@ Example requests:
 | `get_diagnostics` | `GET /diagnostics` | read | Requires Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requires Node-RED ≥3.0.0; not gated by `runtimeState` |
 | `get_context` | `GET /context/...` | read | Returns a JSON array of `{key, value, store}` records. With `key`, reads the default store; without it, lists all stores. No values: `[]`. |
-| `set_context` | `GET /flows`, `POST /flow`, `POST /inject/:id` | write | Verified persistent inject/function helper. Keys containing `.` or `[` require `path: true`. |
+| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Temporary helper; Node-RED 5.x, global or flow scope. Keys containing `.` or `[` require `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
@@ -540,31 +538,27 @@ Example requests:
 | `diff_flows` | local + `GET /flows` | read | Ignores runtime `_users` metadata on global config nodes |
 | `restore_backup` | `POST /flows` | write | The backup is structurally validated first; `force=true` skips structural checks only, not function syntax validation |
 
-## Context helper recovery
+## Context helper lifecycle
 
-`set_context` discovers its helper in `GET /flows` before every call, including
-calls after restarting the MCP process. A supported helper has one isolated
-inject/function pair with the expected function code, configuration and wiring;
-the tab label alone is not proof of identity. A valid helper is reused without
-a configuration deployment. The configured node denylist also applies to reuse.
+`set_context` writes to the default context store on Node-RED 5.x. For
+`scope: "global"`, it creates and removes a temporary `__mcp_context_helper__`
+tab. For `scope: "flow"`, pass the ID of an enabled tab. A temporary
+inject/function pair writes in that tab's context and is removed afterward.
+The tool does not write another node's private context; `get_context` still
+reads node scope.
 
-When no valid helper exists, the server creates a complete tab in one guarded
-`POST /flow`, with node IDs that do not collide with existing configuration.
-There are no intermediate empty-tab deployments. A failed or ambiguous response
-is returned without automatic replay; a later explicit call first discovers any
-helper that the runtime actually installed. Existing edited, partial or unrelated
-tabs are left untouched rather than deleted or overwritten.
+Both deployments use Node-RED's nodes-only mode with a revision check and a
+backup. Existing entries are unchanged; no full or tab deploy is used as a
+fallback. The tool waits for the context store to acknowledge the write before
+reporting success, so the connection needs permission to read context as well
+as deploy and inject. With `path: true`, a key such as `a.b[0]` changes a nested
+value; without that opt-in, the tool rejects it before deploying anything.
 
-Deleting or replacing the helper through `delete_flow`, `set_flows`, a backup
-restore or the editor does not permanently invalidate the MCP server: the next
-call discovers a valid helper or provisions a new one. Recovery does not migrate
-old helper flow/node context; use `list_flows` to discover current IDs for those
-scopes. Global context remains owned by Node-RED, not by the helper tab.
-
-Writes from this MCP server are serialized with helper verification and inject
-dispatch. Independent editor sessions, other MCP processes and external Admin API
-clients do not share that lock: avoid concurrent helper edits/provisioning from
-those clients. This is not a distributed transaction or a cross-process singleton.
+Avoid editing the configuration concurrently. If another client changes it
+before cleanup, the tool will not overwrite those edits and reports the
+remaining helper IDs. If the write outcome is unconfirmed, read it back before
+retrying. A backup taken before cleanup can itself include the temporary
+entries; prior persistent helpers are not removed automatically.
 
 ## Resources (3)
 

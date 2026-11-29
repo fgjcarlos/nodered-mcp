@@ -293,31 +293,21 @@ efectiva** que desplegaría una escritura.
 
 ## Ciclo de vida del ayudante de contexto
 
-`set_context` escribe valores de [contexto](glossary.md#contexto) a través de
-una pequeña [pestaña](glossary.md#pestaña-tab) auxiliar que el servidor
-encuentra, o crea, en tu Node-RED; esta sección describe cómo lo hace.
+Cuando detecta Node-RED 5.x, `set_context` instala una pareja aislada
+inject/function en una pestaña temporal (`global`) o en la pestaña habilitada
+de destino (`flow`). El despliegue de solo nodos incluye la revisión de la
+instantánea y mantiene intactas las entradas existentes. El valor se envía
+por la petición de inyección, no en la configuración desplegada. El contexto
+de la función registra el resultado del almacén antes de la limpieza.
 
-La caché de `set_context` es una pista de ID del runtime, no una autoridad.
-Cada llamada lee la configuración activa de flujos y verifica el código
-ejecutable, la configuración de nodos, la propiedad y las conexiones de un
-ayudante aislado antes de reutilizarlo. El aprovisionamiento crea la pestaña
-completa en un único despliegue protegido por copia de seguridad. Node-RED
-asigna el ID de la pestaña; los IDs de los nodos se eligen sin colisiones. Si
-se pierde una respuesta, una llamada explícita posterior descubre el ayudante
-ya completado en lugar de repetir la escritura a ciegas.
-
-El servidor mantiene `ctxHelperMu` durante el descubrimiento, el
-aprovisionamiento y el envío del inject. Las demás herramientas de escritura
-registradas usan el mismo mutex, y el bloqueo de escritura existente del
-cliente se adquiere en segundo lugar. `restore_backup` conserva su bloqueo a
-nivel de gestor y la invalidación de la caché. Los clientes externos no
-comparten estos bloqueos locales al proceso. Los ayudantes editados o
-parciales se conservan, no se tratan como código ejecutable de confianza. Ambos
-bloqueos esperan con el contexto de quien llama: una escritura cuyo contexto se
-cancela o cuyo plazo vence se rinde en lugar de seguir en cola, y se rinde
-antes de hacer ninguna instantánea o de contactar con el runtime (issue #347).
-Consulta [Recuperación del ayudante de contexto](tools.md#recuperación-del-ayudante-de-contexto)
-para conocer los límites que afectan al operador.
+Los bloqueos de escritura del servidor y del cliente cubren la instalación,
+el envío, la confirmación y la limpieza. `restore_backup` los adquiere en el
+mismo orden. La limpieza usa un plazo aparte y solo restaura la configuración
+anterior si la actual coincide con el documento instalado. La comprobación
+de revisión protege contra ediciones posteriores a esa comparación. No se
+repite una instalación ambigua. Los clientes externos no comparten los bloqueos.
+Consulta el [ciclo de vida del ayudante](tools.md#ciclo-de-vida-del-ayudante-de-contexto)
+para conocer los límites.
 
 ## Seguridad: copia de seguridad antes de las escrituras de configuración de flujos (garantía de v0.1)
 

@@ -123,25 +123,8 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 	}
 	slog.Debug("tool: restore_backup", "backup", name)
 
-	// Issue #310: the restore's HTTP work and the helper-pointer
-	// invalidation must run under the same lock acquisition that
-	// handleSetContext holds across its whole critical section.
-	// A restore that took the lock only around the pointer clear
-	// would let POST /flows race with an in-flight set_context:
-	// the deploy would land while a caller was still using the
-	// pre-restore helper.
-	//
-	// The lock is taken BEFORE the HTTP work and held through the
-	// pointer clear so both routes (this one and
-	// handleSetContext) obey the same ctxHelperMu -> writeMu
-	// ordering inside the nodered.Client. nodered.Client.writeMu
-	// does not need to guard the inject — ctxHelperMu held across
-	// the inject dispatch in handleSetContext is sufficient.
-	//
-	// On a failed restore we do NOT clear the helper: the runtime
-	// is unchanged, so the existing helper still points at valid
-	// runtime state. Clearing it on failure would force a
-	// re-provision (4 NR round-trips) for no benefit.
+	// The context lifecycle lock below prevents restore from replacing
+	// temporary nodes during a context write.
 	content, err := s.nrClient.ReadBackup(name)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("reading backup: %v", err)), nil
@@ -173,7 +156,6 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 		}
 		return toolResultError(err, fmt.Sprintf("restoring: %v", err))
 	}
-	s.ctxHelper = nil
 	notice := ""
 	if force {
 		notice = "\n\nThe backup was restored WITHOUT validating its references, as force=true asked."

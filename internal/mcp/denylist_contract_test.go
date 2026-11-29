@@ -53,7 +53,7 @@ func TestIssue329_RefusalContract(t *testing.T) {
 			default:
 				// The helper refuses while provisioning, so the typed
 				// error surfaces from the provisioning call itself.
-				_, _, err = s.ensureSetContextHelper(context.Background())
+				err = s.nrClient.SetContext(context.Background(), "global", "", "audit", []byte(`42`))
 				var denied *nodered.DeniedNodeError
 				if !errors.As(err, &denied) {
 					t.Fatalf("expected a typed *nodered.DeniedNodeError, got %T: %v", err, err)

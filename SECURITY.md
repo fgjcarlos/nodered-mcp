@@ -15,8 +15,8 @@ flow configuration (`create_flow`, `update_flow`, `add_node`,
 `set_flows`, `delete_flow`, `enable_flow`, `disable_flow`,
 `create_subflow`, `update_subflow`, `instantiate_subflow`,
 `delete_subflow`, `restore_backup`) is effectively a deployer for that
-instance. The server's own `set_context` helper is one as well: the first
-call provisions a complete tab on the runtime. The palette writes
+instance. This includes `set_context`: each call deploys temporary nodes
+on the runtime, in a temporary tab or in the requested existing tab. The palette writes
 (`install_node`, `uninstall_node`, `enable_node`, `disable_node`) change the
 installed modules and `set_flows_state` starts or stops the runtime; neither
 deploys a flow.
