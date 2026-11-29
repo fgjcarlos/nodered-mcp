@@ -22,7 +22,7 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 
 - T1 — S3 — inline: independent, small path validation — `2374966`, verified.
 - T2 — S4 — inline: decoded read contract; shares tool registry and translation surfaces with T1/T3 — `5ba94b5`, verified.
-- T3 — S1–S2 — inline: single context lifecycle unit; local checks passed; isolated verifier inspection passed, but independent Go execution is blocked on cached dependencies — commit pending.
+- T3 — S1–S2 — inline: single context lifecycle unit; local checks passed; isolated verifier inspection passed, but independent Go execution is blocked on cached dependencies — `18ddfac` (unpublished).
 
 ## Log
 
