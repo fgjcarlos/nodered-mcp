@@ -582,7 +582,8 @@ func (s *Server) registerTools() {
 				"\"current\" for the live configuration and a backup name from list_backups "+
 				"for a snapshot; \"latest\" resolves to the most recent backup.\n\n"+
 				"Comparison is by node id and semantic, so a document whose keys were "+
-				"reordered is not reported as a change. Read-only.",
+				"reordered is not reported as a change. Runtime _users metadata on global "+
+				"config nodes is ignored. Read-only.",
 		),
 		mcp.WithString("from", mcp.Required(),
 			mcp.Description("Baseline: a backup filename, \"latest\", or \"current\".")),

@@ -165,7 +165,9 @@ func TestCreateSubflow_Appends(t *testing.T) {
 		case "/flow/global":
 			if r.Method == "GET" {
 				getCalled++
-				_, _ = w.Write([]byte(globalSubflowsBody))
+				_, _ = w.Write([]byte(strings.Replace(globalSubflowsBody,
+					`{"id":"cfg_x","type":"some-config","name":"X"}`,
+					`{"id":"broker1","type":"mqtt-broker","name":"Unused","_users":[],"_custom":{"_users":["keep"]}}`, 1)))
 				return
 			}
 			if r.Method == "PUT" {
@@ -215,6 +217,17 @@ func TestCreateSubflow_Appends(t *testing.T) {
 	}
 	if !strings.Contains(string(putBody), `"id":"sf_b"`) {
 		t.Errorf("PUT body missing the new subflow: %s", putBody)
+	}
+	var sent struct {
+		Configs []map[string]json.RawMessage `json:"configs"`
+	}
+	if err := json.Unmarshal(putBody, &sent); err != nil || len(sent.Configs) != 1 {
+		t.Fatalf("expected one config in PUT body, got %s (decode error: %v)", putBody, err)
+	}
+	broker := sent.Configs[0]
+	if len(broker) != 4 || string(broker["id"]) != `"broker1"` || string(broker["type"]) != `"mqtt-broker"` ||
+		string(broker["name"]) != `"Unused"` || string(broker["_custom"]) != `{"_users":["keep"]}` {
+		t.Errorf("PUT should remove only the broker's runtime metadata: %s", putBody)
 	}
 }
 
@@ -289,6 +302,9 @@ func TestUpdateSubflow_Replaces(t *testing.T) {
 	updated := json.RawMessage(`{"id":"sf_a","type":"subflow","name":"A-renamed","in":[],"out":[],"env":[],"nodes":[]}`)
 	if err := c.UpdateSubflow(context.Background(), "sf_a", updated, false); err != nil {
 		t.Fatalf("UpdateSubflow: %v", err)
+	}
+	if !strings.Contains(string(putBody), `{"id":"cfg_x","type":"some-config","name":"X"}`) {
+		t.Errorf("PUT body lost or changed the existing config: %s", putBody)
 	}
 	if !strings.Contains(string(putBody), `"name":"A-renamed"`) {
 		t.Errorf("PUT body did not carry the updated name: %s", putBody)
@@ -376,6 +392,9 @@ func TestDeleteSubflow_Removes(t *testing.T) {
 	}
 	if strings.Contains(string(putBody), `"id":"sf_a"`) {
 		t.Errorf("PUT body still carries the deleted subflow: %s", putBody)
+	}
+	if !strings.Contains(string(putBody), `{"id":"cfg_x","type":"some-config","name":"X"}`) {
+		t.Errorf("PUT body lost or changed the existing config: %s", putBody)
 	}
 }
 

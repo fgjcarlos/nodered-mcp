@@ -1113,7 +1113,21 @@ func (c *Client) putGlobalSubflowsLocked(ctx context.Context, subflows []json.Ra
 		"subflows": rawSlice(subflows),
 	}
 	if len(configs) > 0 {
-		body["configs"] = rawSlice(configs)
+		cleanConfigs := make([]json.RawMessage, 0, len(configs))
+		for _, config := range configs {
+			// GET /flow/global annotates configs with runtime references that PUT would persist.
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(config, &fields) == nil && fields["_users"] != nil {
+				delete(fields, "_users")
+				var err error
+				config, err = json.Marshal(fields)
+				if err != nil {
+					return fmt.Errorf("encoding global config: %w", err)
+				}
+			}
+			cleanConfigs = append(cleanConfigs, config)
+		}
+		body["configs"] = rawSlice(cleanConfigs)
 	}
 	return c.do(ctx, "PUT", "/flow/global", body, nil)
 }

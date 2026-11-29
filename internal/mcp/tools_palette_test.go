@@ -365,6 +365,45 @@ func TestHandleDiffFlows_IdenticalReportsEqual(t *testing.T) {
 	}
 }
 
+func TestHandleDiffFlows_IgnoresRuntimeConfigUsers(t *testing.T) {
+	const backup = "before.json"
+	const before = `[{"id":"broker1","type":"mqtt-broker","_custom":{"_users":["keep"]}}]`
+	for _, tc := range []struct {
+		name, current, want string
+	}{
+		{"runtime metadata only", `{"rev":"2","flows":[{"id":"broker1","type":"mqtt-broker","_users":[],"_custom":{"_users":["keep"]}}]}`,
+			`"before.json" and "current" are identical.`},
+		{"real custom data change", `[{"id":"broker1","type":"mqtt-broker","_users":[],"_custom":{"_users":["changed"]}}]`,
+			"1 difference(s) between \"before.json\" and \"current\": 0 added, 0 removed, 1 changed.\n\n```json\n{\n  \"changed\": [\n    {\n      \"id\": \"broker1\",\n      \"type\": \"mqtt-broker\"\n    }\n  ]\n}\n```"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/flows" {
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+				_, _ = w.Write([]byte(tc.current))
+			}))
+			defer srv.Close()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, backup), []byte(before), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := nodered.NewClient(nodered.Options{SkipVersionProbe: true, BaseURL: srv.URL, BackupDir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := New(c, Options{Version: "test"})
+			res, err := call(t, s.handleDiffFlows, map[string]any{"from": backup})
+			if err != nil || res.IsError || len(res.Content) != 1 {
+				t.Fatalf("unexpected diff result: %+v (error: %v)", res, err)
+			}
+			if got := res.Content[0].(mcp.TextContent).Text; got != tc.want {
+				t.Errorf("diff = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHandleDiffFlows_ChangedReportsDiff(t *testing.T) {
 	// Two different responses: handler must report the diff count.
 	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

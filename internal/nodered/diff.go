@@ -105,15 +105,26 @@ func DiffFlows(before, after RawFlow) FlowsDiff {
 	return diff
 }
 
-// sameJSON compares two JSON documents by value, so key order and insignificant
-// whitespace do not count as differences.
+// sameJSON compares two flow entries by value, ignoring runtime config metadata.
 func sameJSON(a, b json.RawMessage) bool {
-	var av, bv any
+	var av, bv map[string]any
 	if err := json.Unmarshal(a, &av); err != nil {
 		return false
 	}
 	if err := json.Unmarshal(b, &bv); err != nil {
 		return false
+	}
+	for _, entry := range []map[string]any{av, bv} {
+		// Node-RED adds _users only to global config nodes, not canvas nodes.
+		_, hasX := entry["x"]
+		_, hasY := entry["y"]
+		switch entry["type"] {
+		case "tab", "subflow", "group":
+			continue
+		}
+		if (entry["z"] == nil || entry["z"] == "") && !(hasX && hasY) {
+			delete(entry, "_users")
+		}
 	}
 	return reflect.DeepEqual(av, bv)
 }
