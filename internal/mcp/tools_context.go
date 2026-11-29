@@ -81,7 +81,7 @@ func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) 
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	key, err := req.RequireString("key")
+	key, err := requireContextWriteKey(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
