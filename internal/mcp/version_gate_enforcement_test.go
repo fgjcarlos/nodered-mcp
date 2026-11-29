@@ -44,7 +44,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -223,9 +222,6 @@ func TestHandleSetContext_RefusedOnTooLowVersion_NoWriteReachesFixture(t *testin
 	// And the helper must not have been provisioned — the
 	// guard sits above the lock precisely so a refused call
 	// leaves the runtime untouched.
-	if s.ctxHelper != nil {
-		t.Errorf("refused call provisioned the helper: %+v", s.ctxHelper)
-	}
 }
 
 // TestHandleSetContext_ProceedsOnSupportedVersion asserts the
@@ -234,7 +230,7 @@ func TestHandleSetContext_RefusedOnTooLowVersion_NoWriteReachesFixture(t *testin
 // (CreateFlow + AddNode×2 + ConnectNodes + inject), so the
 // success path is exercised end-to-end.
 func TestHandleSetContext_ProceedsOnSupportedVersion(t *testing.T) {
-	_, s := versionedFixture(t, "5.0.0", setcontextSupportedHandler())
+	_, s := versionedFixture(t, "5.0.0", &contextRuntime{})
 	if v := primeVersionCache(t, s); !v.Known || v.Major != 5 {
 		t.Fatalf("seeded cache not 5.0.0, got %+v", v)
 	}
@@ -263,123 +259,20 @@ func TestHandleSetContext_ProceedsOnSupportedVersion(t *testing.T) {
 	}
 }
 
-// TestHandleSetContext_ProceedsOnUnknownVersion_WithNotice is
-// the "policy for unknown versions" half of the issue: the call
-// goes through, but the success text says the version could not
-// be detected so the caller knows the call is not backed by a
-// capability check.
-func TestHandleSetContext_ProceedsOnUnknownVersion_WithNotice(t *testing.T) {
-	// versionedFixture with "" routes /settings through the
-	// base handler (which returns 200 with `{}` — no
-	// "version" field, so the probe yields the zero
-	// Version, Known=false). We deliberately do NOT call
-	// primeVersionCache so the cache stays at zero
-	// regardless. The version gate then sees Known=false
-	// and lets the call through.
-	_, s := versionedFixture(t, "", setcontextSupportedHandler())
-
-	res, err := s.handleSetContext(context.Background(), mcp.CallToolRequest{
-		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"scope": "global",
-			"key":   "k",
-			"value": `"v"`,
-		}},
-	})
-	if err != nil {
-		t.Fatalf("handler returned err=%v", err)
-	}
-	if res == nil || res.IsError {
-		t.Fatalf("expected success on unknown version, got %+v", res.Content)
-	}
-	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "Set context") {
-		t.Errorf("expected the success text, got %q", tc.Text)
-	}
-	if !strings.Contains(tc.Text, "version was not detected") {
-		t.Errorf("success text must tell the caller the version could not be detected, got %q", tc.Text)
+// Unknown versions cannot guarantee nodes-only context deployment.
+func TestHandleSetContext_RefusesUnknownVersionWithoutDeploy(t *testing.T) {
+	_, s := versionedFixture(t, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/settings" {
+			t.Errorf("unknown version reached %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	res, err := callHelperTool(context.Background(), s, "set_context", map[string]any{"scope": "global", "key": "k", "value": "42"})
+	if err != nil || !res.IsError || resultFirstText(res) != "setting context: set_context requires a detected Node-RED 5.x runtime for nodes-only deployment; no context write was started" {
+		t.Fatalf("result=%+v err=%v", res, err)
 	}
 }
 
-// setcontextSupportedHandler returns a handler that handles the
-// minimum provisioning chain (GET /flows, POST /flow, AddNode
-// GET /flow/:id, revisioned POST /flows, POST /inject/:id).
-// The shape mirrors the live-flow fixture in tools_test.go:
-// a mutable liveFlow tracks the helper tab's current nodes;
-// every partial deployment updates it so the
-// next GET /flow/:id (the read half of every editFlow call)
-// reflects the just-installed state. This is the smallest
-// fixture that lets a known-supported set_context succeed end
-// to end; the assertion in the test is on whether the gate
-// fires, not on the exact wire shape.
-func setcontextSupportedHandler() http.Handler {
-	var (
-		mu       sync.Mutex
-		liveFlow = map[string]any{
-			"id":    "mcp_ctx_helper_tab",
-			"label": "__mcp_context_helper__",
-			"nodes": []any{},
-		}
-	)
-	refreshSnapshot := func() []byte {
-		out, _ := json.Marshal(liveFlow)
-		return out
-	}
-	ingestPUT := func(body []byte) {
-		var doc struct {
-			ID    string           `json:"id"`
-			Label string           `json:"label"`
-			Nodes []map[string]any `json:"nodes"`
-		}
-		if err := json.Unmarshal(body, &doc); err != nil {
-			return
-		}
-		liveFlow["id"] = doc.ID
-		liveFlow["label"] = doc.Label
-		liveFlow["nodes"] = doc.Nodes
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if serveTestPalette(w, r) {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/flows":
-			_, _ = w.Write(mockFlowSnapshot(r, []byte(`{"id":"other","label":"Other"}`), refreshSnapshot()))
-		case r.Method == http.MethodPost && r.URL.Path == "/flow":
-			// CreateFlow: echo the body so the response
-			// carries the requested tab id
-			body, _ := io.ReadAll(r.Body)
-			_, _ = w.Write(body)
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/flow/"):
-			// GetFlow (the read half of every editFlow
-			// call). Echo the live helper so the
-			// read-modify-write cycle sees the
-			// just-installed nodes.
-			_, _ = w.Write(refreshSnapshot())
-		case r.Method == http.MethodPost && r.URL.Path == "/flows":
-			// editFlow's write half: rebuild the nested read shape.
-			body, _ := io.ReadAll(r.Body)
-			ingestPUT(mockNestedTab(body, "mcp_ctx_helper_tab"))
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/inject/"):
-			_, _ = w.Write([]byte(`{}`))
-		default:
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{}`))
-		}
-	})
-}
-
-// --- inject_node enforcement --------------------------------------------
-
-// TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite
-// mirrors the set_context refusal test: a fixture that fails
-// the test if any write reaches it, and a known-too-low version
-// advertised via /settings. The guard is at the payload
-// dispatch, not at function entry, so the no-payload path is
-// unaffected (covered by
-// TestHandleInjectNode_NoPayloadStillFiresOnTooLowVersion).
 func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 	var writes int32
 	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

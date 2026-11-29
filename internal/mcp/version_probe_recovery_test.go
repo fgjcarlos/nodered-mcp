@@ -108,9 +108,6 @@ func TestHandleSetContext_LocalRuntimeTooOld_RefusedWithoutSideEffects(t *testin
 	if got := atomic.LoadInt32(&writes); got != 0 {
 		t.Errorf("refused call reached the runtime %d times, want 0", got)
 	}
-	if s.ctxHelper != nil {
-		t.Errorf("refused call provisioned the helper: %+v", s.ctxHelper)
-	}
 }
 
 // TestHandleSetContext_LocalRuntimeSupported_NoUnknownNotice is the
@@ -118,7 +115,7 @@ func TestHandleSetContext_LocalRuntimeTooOld_RefusedWithoutSideEffects(t *testin
 // local runtime is detected, so the call succeeds without the
 // "version was not detected" notice.
 func TestHandleSetContext_LocalRuntimeSupported_NoUnknownNotice(t *testing.T) {
-	_, s := versionedFixture(t, "5.0.8", setcontextSupportedHandler())
+	_, s := versionedFixture(t, "5.0.8", &contextRuntime{})
 
 	res, err := s.handleSetContext(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{

@@ -20,7 +20,7 @@ es seguro permitir una operación concreta.
 - [Flujos](#flujos)
 - [Paleta](#paleta)
 - [Runtime, diagnóstico y recuperación](#runtime-diagnóstico-y-recuperación)
-- [Recuperación del ayudante de contexto](#recuperación-del-ayudante-de-contexto)
+- [Ciclo de vida del ayudante de contexto](#ciclo-de-vida-del-ayudante-de-contexto)
 - [Recursos (3)](#recursos-3)
 - [Prompts (2)](#prompts-2)
 - [Detección de la versión de Node-RED](#detección-de-la-versión-de-node-red)
@@ -266,11 +266,10 @@ respuestas correctas.
 
 Las herramientas de paleta e `inject_node` no anuncian estos límites: la paleta
 cambia los módulos instalados e `inject_node` lanza un mensaje, y ninguna
-cambia la configuración de flujos. `set_context` tampoco los anuncia, aunque
-aprovisionar su pestaña auxiliar sea una escritura de la configuración de
-flujos: la herramienta escribe en el contexto del ayudante, y solo
-aprovisionar la pestaña auxiliar toca los flujos. No se concede al servidor MCP
-ningún acceso adicional al sistema de archivos ni a secretos.
+cambia la configuración de flujos. `set_context` toma copias de seguridad para
+ambos despliegues del ayudante; no incluyen los valores de contexto del
+runtime. No se concede al servidor MCP acceso adicional al sistema de archivos
+ni a secretos.
 
 ### Qué escrituras guardan una instantánea de la configuración de flujos
 
@@ -289,8 +288,7 @@ escribir, la escritura no continúa.
   `delete_subflow`, `instantiate_subflow`;
 - el estado del runtime: `set_flows_state` (inicia o detiene el runtime y
   guarda una instantánea de la configuración antes de hacerlo);
-- el ayudante `set_context`, cuando la llamada tiene que aprovisionar su
-  pestaña.
+- `set_context`, antes de instalar y retirar el ayudante temporal.
 
 **No guardan ninguna instantánea:**
 
@@ -564,8 +562,8 @@ Ejemplos de peticiones:
 | `get_settings` | `GET /settings` | read | |
 | `get_diagnostics` | `GET /diagnostics` | read | Requiere Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requiere Node-RED ≥3.0.0; no depende de `runtimeState` |
-| `get_context` | `GET /context/...` | read | editor-api, sin contrato de estabilidad |
-| `set_context` | `GET /flows`, `POST /flow`, `POST /inject/:id` | write | Ayudante inject/function verificado y persistente |
+| `get_context` | `GET /context/...` | read | Devuelve un arreglo JSON de registros `{key, value, store}`. Con `key`, consulta el almacén predeterminado; sin `key`, lista todos. Si no hay valores, devuelve `[]`. |
+| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Ayudante temporal en Node-RED 5.x; ámbito global o de flujo. Las claves con `.` o `[` requieren `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
@@ -576,37 +574,28 @@ Ejemplos de peticiones:
 | `diff_flows` | local + `GET /flows` | read | Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
 | `restore_backup` | `POST /flows` | write | Primero se valida estructuralmente la copia de seguridad; `force=true` omite solo las comprobaciones estructurales, no la validación de sintaxis de funciones |
 
-## Recuperación del ayudante de contexto
+## Ciclo de vida del ayudante de contexto
 
-`set_context` descubre su ayudante en `GET /flows` antes de cada llamada,
-incluidas las llamadas posteriores a reiniciar el proceso MCP. Un ayudante
-admitido tiene una única pareja aislada inject/function con el código de
-función, la configuración y las conexiones esperados; la etiqueta de la
-pestaña por sí sola no prueba su identidad. Un ayudante válido se reutiliza sin
-un despliegue de configuración. La denylist de nodos configurada también se
-aplica a la reutilización.
+`set_context` escribe en el almacén de contexto predeterminado de Node-RED 5.x.
+Con `scope: "global"`, crea y elimina una pestaña `__mcp_context_helper__`
+temporal. Con `scope: "flow"`, indica el ID de una pestaña habilitada. Una
+pareja temporal inject/function escribe en el contexto de esa pestaña y luego
+se elimina. La herramienta no escribe en el contexto privado de otro nodo;
+`get_context` sigue permitiendo leer el ámbito `node`.
 
-Cuando no existe ningún ayudante válido, el servidor crea una pestaña completa
-en un único `POST /flow` protegido, con IDs de nodo que no colisionan con la
-configuración existente. No hay despliegues intermedios de pestañas vacías. Una
-respuesta fallida o ambigua se devuelve sin repetición automática; una llamada
-explícita posterior descubre primero cualquier ayudante que el runtime haya
-instalado realmente. Las pestañas existentes que estén editadas, incompletas o
-sin relación se dejan intactas en lugar de borrarse o sobrescribirse.
+Ambos despliegues usan el modo de solo nodos de Node-RED, con comprobación de
+revisión y copia de seguridad. Las entradas existentes no cambian y no se
+recurre a desplegar una pestaña completa ni todos los flujos. La herramienta
+espera la confirmación del almacén antes de informar que la escritura tuvo
+éxito, por lo que la conexión requiere permisos de lectura de contexto,
+despliegue e inyección. `path: true` permite que una clave como `a.b[0]`
+modifique un valor anidado; sin esa opción se rechaza antes de desplegar.
 
-Borrar o reemplazar el ayudante mediante `delete_flow`, `set_flows`, una
-restauración de copia de seguridad o el editor no invalida de forma permanente
-al servidor MCP: la siguiente llamada descubre un ayudante válido o aprovisiona
-uno nuevo. La recuperación no migra el contexto de flujo/nodo del ayudante
-anterior; usa `list_flows` para descubrir los IDs actuales de esos ámbitos. El
-contexto global sigue perteneciendo a Node-RED, no a la pestaña auxiliar.
-
-Las escrituras de este servidor MCP se serializan con la verificación del
-ayudante y el envío del inject. Las sesiones independientes del editor, otros
-procesos MCP y los clientes externos de la API de administración no comparten
-ese bloqueo: evita ediciones o aprovisionamientos concurrentes del ayudante
-desde esos clientes. No es una transacción distribuida ni un singleton entre
-procesos.
+Evita editar la configuración al mismo tiempo. Si otro cliente la cambia
+antes de la limpieza, la herramienta no sobrescribe esos cambios e informa
+los IDs del ayudante restante. Si no se confirma la escritura, lee el valor
+antes de reintentar. Una copia previa a la limpieza puede incluir las entradas
+temporales; los ayudantes persistentes anteriores no se eliminan automáticamente.
 
 ## Recursos (3)
 
