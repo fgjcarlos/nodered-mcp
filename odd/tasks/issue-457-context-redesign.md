@@ -1,6 +1,6 @@
 # Issue #457 — Node-RED context redesign
 Base: `origin/main` at `5014616`. Local implementation; publishing not requested.
-Delivery: ask-on-risk if later publishing. Local slices: path opt-in, reads, temporary writer. The writer slice replaces the obsolete persistent-helper code and fixtures; it exceeds the advisory review budget chiefly through deletions.
+Delivery: `feature-branch-chain` selected for issue #457. The draft tracker `feat/issue-457-context-tracker` (`9e787d9`) targets `main`; review the child branches against their immediate bases. The writer slice exceeds the advisory review budget chiefly through deletions of the obsolete helper and its fixtures.
 
 ## Specs
 
@@ -23,6 +23,12 @@ S4. “`get_context`: return the decoded value with the same structure (`{key, v
 - T1 — S3 — inline: independent, small path validation — `2374966`, verified.
 - T2 — S4 — inline: decoded read contract; shares tool registry and translation surfaces with T1/T3 — `5ba94b5`, verified.
 - T3 — S1–S2 — inline: single context lifecycle unit; local checks passed; isolated verifier inspection passed, but independent Go execution is blocked on cached dependencies — `18ddfac` (unpublished).
+
+## Review boundaries
+
+- `feat/issue-457-context-tracker` → `fix/issue-457-context-paths`: T1 at `2dd7318`.
+- `fix/issue-457-context-paths` → `fix/issue-457-context-reads`: T2 at `51d4972`.
+- `fix/issue-457-context-reads` → `feat/issue-457-context-writes`: T3 at `c32045a`, plus verification and delivery notes.
 
 ## Log
 
