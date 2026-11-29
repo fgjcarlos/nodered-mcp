@@ -81,13 +81,9 @@ func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) 
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	key, err := req.RequireString("key")
+	key, err := requireContextWriteKey(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
-	}
-	path, _ := req.GetArguments()["path"].(bool)
-	if strings.ContainsAny(key, ".[") && !path {
-		return mcp.NewToolResultError(`key contains "." or "["; pass path: true to write a context path`), nil
 	}
 	valueRaw, err := req.RequireString("value")
 	if err != nil {
