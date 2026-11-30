@@ -444,13 +444,12 @@ func TestBackupReadErrorsRedactPathsAndKeepClassification(t *testing.T) {
 		t.Errorf("ReadBackup error lost classification or exposed its path: %v", err)
 	}
 
-	file := filepath.Join(root, "not-a-directory")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c.backupDir = file
+	// An embedded NUL is rejected as an invalid path on both Unix and Windows;
+	// unlike a regular file used as a directory, it cannot become ErrNotExist.
+	c.backupDir = filepath.Join(root, "not-a-directory\x00")
 	_, err = c.ListBackups()
-	if err == nil || strings.Contains(err.Error(), root) || !strings.Contains(err.Error(), "not-a-directory") {
+	escapedRoot := strings.ReplaceAll(root, `\`, `\\`)
+	if err == nil || strings.Contains(err.Error(), root) || strings.Contains(err.Error(), escapedRoot) || !strings.Contains(err.Error(), "not-a-directory") {
 		t.Errorf("ListBackups error did not redact path: %v", err)
 	}
 	var pathErr *os.PathError
