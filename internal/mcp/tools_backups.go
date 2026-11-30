@@ -52,15 +52,15 @@ func (s *Server) handleDiffFlows(ctx context.Context, req mcp.CallToolRequest) (
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	to := req.GetString("to", "current")
-	slog.Debug("tool: diff_flows", "from", from, "to", to)
+	slog.Debug("tool: diff_flows")
 
 	before, err := s.resolveFlowSource(ctx, from)
 	if err != nil {
-		return toolResultError(err, fmt.Sprintf("reading %q: %v", from, err))
+		return toolResultError(err, fmt.Sprintf("reading flow source: %v", err))
 	}
 	after, err := s.resolveFlowSource(ctx, to)
 	if err != nil {
-		return toolResultError(err, fmt.Sprintf("reading %q: %v", to, err))
+		return toolResultError(err, fmt.Sprintf("reading flow source: %v", err))
 	}
 
 	diff := nodered.DiffFlows(before, after)
@@ -121,7 +121,7 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 		}
 		name = backups[0].Name
 	}
-	slog.Debug("tool: restore_backup", "backup", name)
+	slog.Debug("tool: restore_backup")
 
 	// Issue #310: the restore's HTTP work and the helper-pointer
 	// invalidation must run under the same lock acquisition that

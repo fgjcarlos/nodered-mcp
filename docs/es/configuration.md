@@ -83,12 +83,14 @@ error.
 | Variable | Valor por defecto | Flag | Descripción |
 |---|---|---|---|
 | `NODERED_BACKUP_DIR` | `backups` | — | Dónde se escriben las instantáneas. Las rutas relativas se resuelven contra el directorio de trabajo del proceso MCP. |
-| `NODERED_BACKUP_KEEP` | `50` | — | Cuántos archivos de copia de seguridad se conservan. Los más antiguos se eliminan tras cada nueva instantánea; `0` desactiva por completo la eliminación |
+| `NODERED_BACKUP_KEEP` | `50` | — | Ventana rotativa de copias que se conserva tras cada instantánea nueva; también se conserva la primera instantánea correcta de cada proceso/sesión activa del cliente MCP (por lo que `1` puede conservar dos). `0` desactiva por completo la poda |
 
 Al conectarte a [varias instancias de Node-RED](clients.md#varias-instancias-de-node-red),
 define un directorio de copias de seguridad absoluto distinto para cada
 servidor MCP. Los servidores que comparten un directorio pueden recoger las
-instantáneas de los demás.
+instantáneas de los demás. La primera instantánea solo queda protegida dentro
+del proceso/sesión de ese cliente; otros servidores que se ejecuten por
+separado y compartan el directorio pueden podar la instantánea de sesión ajena.
 
 En la imagen de contenedor el directorio de copias de seguridad es
 `/var/lib/nodered-mcp/backups` (la imagen define `NODERED_BACKUP_DIR` con esa

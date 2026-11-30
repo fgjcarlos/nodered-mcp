@@ -31,7 +31,7 @@ día a día de lo que puedes pedirle a tu asistente, consulta
 | Autenticación Bearer en el transporte HTTP | ✅ Token obligatorio en enlaces que no son de loopback; el servidor se niega a arrancar sin él |
 | OAuth para clientes web | ✅ Servidor de recursos OAuth 2.1 / OIDC con descubrimiento de JWKS |
 | **Concurrencia (dos LLM editando)** | ✅ Resuelto: una edición granular se construye sobre la instantánea con revisión que despliega, de modo que un despliegue que llegue entre medias se rechaza con un 409 en lugar de sobrescribirlo |
-| **Poda de copias de seguridad** | ✅ Implementado: se conservan las `NODERED_BACKUP_KEEP` instantáneas más recientes (50 por defecto, `0` desactiva la poda) |
+| **Poda de copias de seguridad** | ✅ Implementado: se conserva la ventana rotativa `NODERED_BACKUP_KEEP` (50 por defecto, `0` desactiva la poda), además de la primera instantánea correcta de cada proceso/sesión activa del cliente |
 | Tamaño del búfer de depuración | ⬜ Fijo en 500; será configurable si alguien llega al límite |
 | Caché local de consultas | ⬜ No planificado |
 

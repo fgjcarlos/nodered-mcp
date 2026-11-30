@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fgjcarlos/nodered-mcp/internal/lock"
@@ -22,12 +23,14 @@ import (
 // It is safe for concurrent use: each call uses its own request and the
 // underlying *http.Client is concurrency-safe.
 type Client struct {
-	baseURL      string
-	httpClient   *http.Client
-	staticToken  string
-	passwordAuth *passwordAuth
-	backupDir    string
-	backupKeep   int
+	baseURL       string
+	httpClient    *http.Client
+	staticToken   string
+	passwordAuth  *passwordAuth
+	backupDir     string
+	backupKeep    int
+	backupMu      sync.Mutex
+	sessionBackup string
 	// insecure is retained because the /comms WebSocket dials separately from
 	// httpClient and needs the same TLS decision.
 	insecure bool
@@ -79,8 +82,8 @@ type Options struct {
 	// BackupDir is where flow snapshots are written before every mutating
 	// operation. Defaults to "backups" if empty.
 	BackupDir string
-	// BackupKeep is the maximum number of backup files to retain. After each
-	// successful snapshot the oldest files beyond this limit are deleted.
+	// BackupKeep is the rolling backup window retained after each snapshot.
+	// The first successful snapshot of this Client is retained in addition.
 	// Defaults to 50; set to 0 to disable pruning.
 	BackupKeep int
 	// SearchBaseURL is the npm-compatible registry searched by SearchNodes.

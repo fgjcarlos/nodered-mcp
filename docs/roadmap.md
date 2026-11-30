@@ -28,7 +28,7 @@ assistant, see [Tools](tools.md); for terms such as
 | Bearer auth on HTTP transport | ✅ Token mandatory on non-loopback binds; server refuses to start without it |
 | OAuth for web clients | ✅ OAuth 2.1 / OIDC resource server with JWKS discovery |
 | **Concurrency (two LLMs editing)** | ✅ Resolved: a granular edit is built on the revisioned snapshot it deploys, so a deployment that lands in between is refused with a 409 instead of overwriting it |
-| **Backup pruning** | ✅ Implemented: the newest `NODERED_BACKUP_KEEP` snapshots are kept (default 50, `0` disables pruning) |
+| **Backup pruning** | ✅ Implemented: the rolling `NODERED_BACKUP_KEEP` window is kept (default 50, `0` disables pruning), plus each active client process/session's first successful snapshot |
 | Debug buffer size | ⬜ Fixed at 500; configurable if someone hits the ceiling |
 | Local query cache | ⬜ Not planned |
 

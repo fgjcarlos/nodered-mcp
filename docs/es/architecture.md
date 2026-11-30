@@ -335,11 +335,17 @@ configuración de flujos persistida.
 - Directorio: variable de entorno `NODERED_BACKUP_DIR` (por defecto `./backups`
   o el directorio temporal del sistema; la imagen de contenedor la fija en
   `/var/lib/nodered-mcp/backups`).
-- Retención: se conservan las `NODERED_BACKUP_KEEP` instantáneas más recientes
-  (50 por defecto; `0` desactiva la poda). La poda nunca bloquea una escritura.
-- Nombre de archivo: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<seq>.json` (UTC, más
-  un contador por proceso que distingue dos instantáneas hechas en el mismo
-  nanosegundo).
+- Retención: se conservan las instantáneas más recientes según
+  `NODERED_BACKUP_KEEP` (50 por defecto; `0` desactiva la poda), además de la
+  primera instantánea escrita correctamente de cada proceso/sesión activa del
+  cliente. Por eso, `1` puede conservar dos archivos. La poda nunca bloquea una escritura. La
+  protección de sesión es local al proceso; procesos independientes que
+  compartan directorio pueden podar instantáneas del otro proceso.
+- Nombre de archivo: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<serial>.json` (UTC).
+  El serial numérico de ancho fijo representa nanosegundos desde la época, por
+  lo que los procesos secuenciales no lo reinician; si dos escrituras comparten
+  marca temporal, la creación exclusiva incrementa el serial hasta encontrar
+  uno libre y conserva el orden léxico dentro de ese empate.
 - Las instantáneas cubren solo la estructura de flujos que devuelve
   `GET /flows`, no el almacén de credenciales cifradas independiente de
   Node-RED ni sus claves/configuración.
