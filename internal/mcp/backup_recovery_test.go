@@ -16,9 +16,14 @@ import (
 func TestBackupOperandsDoNotEchoRejectedPaths(t *testing.T) {
 	const backupName = "flows-valid.json"
 	var flowsRequests int
+	failFlows := false
 	s, dir := serverWithMockAndBackups(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/flows":
+			if failFlows {
+				http.Error(w, "runtime unavailable", http.StatusBadGateway)
+				return
+			}
 			_, _ = io.WriteString(w, `[{"id":"live","type":"tab","label":"Live","nodes":[]}]`)
 		case r.Method == http.MethodPost && r.URL.Path == "/flows":
 			flowsRequests++
@@ -67,12 +72,34 @@ func TestBackupOperandsDoNotEchoRejectedPaths(t *testing.T) {
 		t.Fatalf("restore_backup latest = error:%t text:%q", isError, text)
 	}
 
+	missing := "flows-missing.json"
+	for _, args := range []map[string]any{
+		{"from": missing, "to": "current"},
+		{"from": "current", "to": missing},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "`+missing+`":`) {
+			t.Errorf("missing bare backup error lost operand context: %q", text)
+		}
+	}
+	failFlows = true
+	for _, args := range []map[string]any{
+		{"from": "current", "to": backupName},
+		{"from": backupName, "to": "current"},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "current":`) {
+			t.Errorf("current-source error lost operand context: %q", text)
+		}
+	}
+	failFlows = false
+
 	beforeDeploys := flowsRequests
 	beforeBackups, err := s.nrClient.ListBackups()
 	if err != nil {
 		t.Fatal(err)
 	}
-	badOperands := []string{"/private/backups/flows-valid.json", `C:\Users\alice\backups\flows-valid.json`}
+	badOperands := []string{"/private/backups/flows-valid.json", `C:\Users\alice\backups\flows-valid.json`, ".."}
 	for _, operand := range badOperands {
 		for _, tc := range []struct {
 			tool string
@@ -113,6 +140,23 @@ func TestBackupOperandsDoNotEchoRejectedPaths(t *testing.T) {
 	for _, operand := range badOperands {
 		if strings.Contains(logText.String(), operand) {
 			t.Errorf("debug/error log echoed rejected path %q: %s", operand, logText.String())
+		}
+	}
+
+	s, _ = serverWithMockAndBackups(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/flows" {
+			_, _ = io.WriteString(w, `[{"id":"live","type":"tab","label":"Live","nodes":[]}]`)
+			return
+		}
+		t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+	})
+	for _, args := range []map[string]any{
+		{"from": "latest", "to": "current"},
+		{"from": "current", "to": "latest"},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "latest": no backups have been saved yet`) {
+			t.Errorf("latest-source error lost operand context: %q", text)
 		}
 	}
 }
