@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,11 +29,17 @@ func (s *Server) handleListSubflows(ctx context.Context, _ mcp.CallToolRequest) 
 	if list == nil {
 		list = nodered.SubflowList{}
 	}
-	out, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
+	// Issue #459: subflow definitions carry JavaScript (switch rules,
+	// function bodies) where "a > b" is ordinary text, so the JSON is
+	// emitted without HTML escaping and ">" reaches the caller as written.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(list); err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("encoding subflows: %v", err)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s\n```", string(out))), nil
+	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s```", buf.String())), nil
 }
 
 // handleGetSubflow returns a single subflow definition by id.

@@ -442,20 +442,21 @@ func (s *Server) handleEnableFlow(ctx context.Context, req mcp.CallToolRequest) 
 }
 
 // handleInjectNode triggers an inject node, optionally with a custom
-// payload.
+// message (issue #459: `msg`; `payload` is a deprecated shortcut for
+// msg.payload).
 //
 // Both paths refuse anything that is not type:"inject" before any
-// fire request (issues #43/#56, and #338 for the payload path): the
+// fire request (issues #43/#56, and #338 for the message path): the
 // runtime's /inject/:id accepts other types and reports success
 // without firing, so the operator would see a phantom success.
 //
-// The with-payload path goes through InjectNodeWithBody (added by
+// The with-message path goes through InjectNodeWithBody (added by
 // issue #52 for set_context) with the magic __user_inject_props__
 // trigger that makes Node-RED 5.x forward the body to node.receive.
 // The trigger's value is the inject's per-call prop override list;
 // an empty array means "use this body as msg", which is what we
 // want when the operator is commissioning a flow with a specific
-// input. Anything else the caller put in the payload (topic,
+// input. Whatever else the caller put in the message (topic,
 // headers, custom keys) round-trips through as part of msg.
 func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	id, err := req.RequireString("id")
@@ -472,40 +473,57 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 	slog.Debug("tool: inject_node", "id", id)
 
 	// Look at the args map directly so we can tell "key not present"
-	// (no payload supplied — original behaviour) from "key present
-	// but empty" (caller passed a payload that happens to encode to
+	// (no message supplied — original behaviour) from "key present
+	// but empty" (caller passed a message that happens to encode to
 	// an empty object). GetArguments returns the whole map; an
-	// absent key means nil. Payload validation is pure (no HTTP)
-	// and runs first so a malformed payload never reaches the
+	// absent key means nil. Message validation is pure (no HTTP)
+	// and runs first so a malformed message never reaches the
 	// runtime.
+	//
+	// Issue #459: `msg` is the whole message. `payload` is still
+	// accepted as a deprecated shortcut for msg.payload, so a caller
+	// that only ever set the payload keeps working; when both are
+	// given, msg wins.
 	args := req.GetArguments()
+	rawMsg, hasMsg := args["msg"]
 	rawPayload, hasPayload := args["payload"]
-	var payload json.RawMessage
-	if hasPayload && rawPayload != nil {
-		encoded, encErr := encodePayloadArg(rawPayload)
+	var message json.RawMessage
+	switch {
+	case hasMsg && rawMsg != nil:
+		encoded, encErr := encodePayloadArg("msg", rawMsg)
 		if encErr != nil {
 			return mcp.NewToolResultError(encErr.Error()), nil
 		}
-		payload = encoded
+		message = encoded
+	case hasPayload && rawPayload != nil:
+		encoded, encErr := encodePayloadArg("payload", rawPayload)
+		if encErr != nil {
+			return mcp.NewToolResultError(encErr.Error()), nil
+		}
+		message, encErr = json.Marshal(map[string]json.RawMessage{"payload": encoded})
+		if encErr != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("encoding payload: %v", encErr)), nil
+		}
 	}
+	hasMessage := len(message) > 0
 
 	// Version gate (issue #316). The guard is conditional on the
-	// payload being present: the no-payload path is the original
+	// message being present: the no-message path is the original
 	// behaviour and works on every supported NR, while the
-	// __user_inject_props__ payload override is what only behaves
-	// as documented on 5.0+. Gating only on hasPayload is what
-	// preserves the no-payload call on an old runtime (Decision
+	// __user_inject_props__ override is what only behaves
+	// as documented on 5.0+. Gating only on hasMessage is what
+	// preserves the no-message call on an old runtime (Decision
 	// 1) while still placing the check before the disabled/lookup
 	// probe (the issue's acceptance criterion that "no GET
 	// /flows reaches the fixture on a refused call").
 	//
-	// ponytail: condition-on-payload is the smallest structural
+	// ponytail: condition-on-message is the smallest structural
 	// change that satisfies both constraints. A future audit
-	// that wants the no-payload path gated too (e.g. a feature
+	// that wants the no-message path gated too (e.g. a feature
 	// that lands after 5.0) can drop the conditional and the
-	// no-payload regression test will need to flip its expected
+	// no-message regression test will need to flip its expected
 	// outcome.
-	if hasPayload && rawPayload != nil {
+	if hasMessage {
 		// Issue #340: resolve the version here instead of reading a
 		// cold cache, so the refusal lands on the first call. The
 		// probe is read-only and sits above the lookup probe, so a
@@ -541,7 +559,7 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 		return mcp.NewToolResultError(fmt.Sprintf("node %q is type %q, not \"inject\"; only inject nodes can be fired", id, lookup.Type)), nil
 	}
 
-	if !hasPayload || rawPayload == nil {
+	if !hasMessage {
 		if err := s.nrClient.InjectNode(ctx, id); err != nil {
 			slog.Error("inject_node failed", "error", err, "id", id)
 			return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
@@ -550,9 +568,9 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 	}
 
 	// Build the wire body. The trigger must come last so a caller
-	// who literally put "__user_inject_props__" in their payload
+	// who literally put "__user_inject_props__" in their message
 	// cannot shadow it (we overwrite, not merge).
-	body := buildInjectPayloadBody(payload)
+	body := buildInjectPayloadBody(message)
 	if err := s.nrClient.InjectNodeWithBody(ctx, id, body); err != nil {
 		slog.Error("inject_node failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
@@ -561,35 +579,36 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 	if !s.nrClient.CachedNodeRedVersion().Known {
 		notice = UnknownVersionNotice
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Inject node %q fired with payload.%s", id, notice)), nil
+	return mcp.NewToolResultText(fmt.Sprintf("Inject node %q fired with msg.%s", id, notice)), nil
 }
 
-// encodePayloadArg normalises a payload argument that arrived as
+// encodePayloadArg normalises a msg or payload argument that arrived as
 // either a JSON object (map[string]any) or a JSON-encoded string
 // into a single json.RawMessage. Anything else is a caller mistake
-// and gets a typed error before the runtime is touched.
-func encodePayloadArg(v any) (json.RawMessage, error) {
+// and gets a typed error naming the argument before the runtime is
+// touched.
+func encodePayloadArg(name string, v any) (json.RawMessage, error) {
 	switch x := v.(type) {
 	case string:
 		raw := json.RawMessage(x)
 		if !json.Valid(raw) {
-			return nil, errors.New("payload must be a JSON object or a JSON-encoded string")
+			return nil, fmt.Errorf("%s must be a JSON object or a JSON-encoded string", name)
 		}
 		return raw, nil
 	case map[string]any:
 		out, err := json.Marshal(x)
 		if err != nil {
-			return nil, fmt.Errorf("encoding payload: %w", err)
+			return nil, fmt.Errorf("encoding %s: %w", name, err)
 		}
 		return out, nil
 	case []any:
 		out, err := json.Marshal(x)
 		if err != nil {
-			return nil, fmt.Errorf("encoding payload: %w", err)
+			return nil, fmt.Errorf("encoding %s: %w", name, err)
 		}
 		return out, nil
 	default:
-		return nil, errors.New("payload must be a JSON object or a JSON-encoded string")
+		return nil, fmt.Errorf("%s must be a JSON object or a JSON-encoded string", name)
 	}
 }
 

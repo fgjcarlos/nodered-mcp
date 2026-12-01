@@ -39,7 +39,8 @@ indica este problema de autenticación si Node-RED deniega el acceso a `/setting
 mediante `GET /settings`. Cuando esa lectura falla —el runtime está caído
 o un proxy elimina la ruta— la versión queda desconocida y las
 herramientas condicionadas por versión (`set_context`, `inject_node` con un
-payload) continúan sin comprobar la versión, y lo indican en el resultado. El
+mensaje — `msg`, o el obsoleto `payload`) continúan sin comprobar la versión, y
+lo indican en el resultado. El
 MCP reintenta la sonda en operaciones posteriores, así que un runtime que
 arranca después del inicio se detecta sin reiniciar.
 

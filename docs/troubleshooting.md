@@ -37,8 +37,9 @@ reports this authentication problem if Node-RED denies access to `/settings`.
 **"Node-RED version was not detected".** The MCP reads the runtime
 version from `GET /settings`. When that read fails — the runtime is
 down or a proxy strips the path — the version stays unknown and the version-gated
-tools (`set_context`, `inject_node` with a payload) proceed without a
-version check, saying so in the result. The MCP retries the probe on
+tools (`set_context`, `inject_node` with a message — `msg`, or the deprecated
+`payload`) proceed without a version check, saying so in the result. The MCP
+retries the probe on
 later operations, so a runtime that comes up after start-up is picked
 up without a restart.
 
