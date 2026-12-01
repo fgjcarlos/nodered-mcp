@@ -9,18 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
-// defaultBackupKeep is the default retention limit.
+// defaultBackupKeep is the default rolling retention window.
 const defaultBackupKeep = 50
-
-// snapshotSeq is a process-global monotonic counter appended to backup
-// filenames as a tie-breaker for clock collisions. The system timer on
-// Windows ticks at ~15.6ms by default, so nanosecond timestamps still
-// collide under burst writes; this counter makes that impossible.
-var snapshotSeq atomic.Uint64
 
 // snapshotFlows fetches the full current flow config and writes it to a
 // timestamped file under the configured backup directory, BEFORE the write
@@ -46,43 +39,87 @@ func (c *Client) snapshotFlows(ctx context.Context) (string, error) {
 // saveFlowSnapshot persists an already-fetched configuration. Revision-aware
 // deployments use it so the backup and deployed base cannot come from different reads.
 func (c *Client) saveFlowSnapshot(raw RawFlow) (string, error) {
+	c.backupMu.Lock()
+	defer c.backupMu.Unlock()
+
 	dir := c.backupsDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("backup: creating dir %q: %w", dir, err)
+		return "", fmt.Errorf("backup: creating dir %q: %w", filepath.Base(dir), backupPathError(dir, err))
 	}
 
-	// Nanosecond stamp + per-process counter keeps concurrent snapshot
-	// writes from overwriting one another — millisecond resolution was
-	// the source of #98. The counter is the real collision guard: on
-	// Windows the system timer ticks at ~15.6ms by default, so even
-	// nanosecond stamps collide under burst writes (CI run 30749881857
-	// saw 50 concurrent snapshots collapse to 20 files).
-	seq := snapshotSeq.Add(1)
-	name := fmt.Sprintf("flows-%s-%06d.json",
-		time.Now().UTC().Format("20060102-150405.000000000"), seq)
+	// The fixed-width epoch-nanosecond serial stays distinguishable across
+	// processes; exclusive creation increments it only when a timestamp ties.
+	now := time.Now().UTC()
+	stamp := now.Format("20060102-150405.000000000")
+	file, name, err := openSnapshotFile(dir, stamp, now.UnixNano())
+	if err != nil {
+		return "", fmt.Errorf("backup: writing %q: %w", name, backupPathError(filepath.Join(dir, name), err))
+	}
+	if _, err := file.Write(raw); err != nil {
+		_ = file.Close()
+		return "", fmt.Errorf("backup: writing %q: %w", name, backupPathError(filepath.Join(dir, name), err))
+	}
+	if err := file.Close(); err != nil {
+		return "", fmt.Errorf("backup: writing %q: %w", name, backupPathError(filepath.Join(dir, name), err))
+	}
+
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		return "", fmt.Errorf("backup: writing %q: %w", path, err)
+	slog.Info("flows backup written", "file", name, "bytes", len(raw))
+	if c.sessionBackup == "" {
+		c.sessionBackup = name
 	}
-
-	slog.Info("flows backup written", "file", path, "bytes", len(raw))
-
 	if c.backupKeep > 0 {
-		pruneBackups(dir, c.backupKeep)
+		pruneBackups(dir, c.backupKeep, c.sessionBackup, name)
 	}
-
 	return path, nil
 }
 
-// pruneBackups deletes the oldest backup files in dir beyond the keep limit.
-// Filenames are sorted descending (newest first) because the timestamp is
-// encoded in the name with fixed width; everything beyond position keep is
-// removed. Deletion errors are logged but do not propagate — a failure to
-// prune must never block the caller's write operation.
-func pruneBackups(dir string, keep int) {
+func openSnapshotFile(dir, stamp string, serial int64) (*os.File, string, error) {
+	for {
+		name := fmt.Sprintf("flows-%s-%019d.json", stamp, serial)
+		file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			serial++
+			continue
+		}
+		return file, name, err
+	}
+}
+
+// backupPathError keeps filesystem error classification while hiding its path.
+type redactedBackupPathError struct {
+	path string
+	err  error
+}
+
+func (e redactedBackupPathError) Error() string {
+	var pathErr *os.PathError
+	if errors.As(e.err, &pathErr) {
+		return fmt.Sprintf("%s %q: %s", pathErr.Op, filepath.Base(pathErr.Path), pathErr.Err)
+	}
+	message := e.err.Error()
+	for path := e.path; path != "." && path != filepath.Dir(path); path = filepath.Dir(path) {
+		message = strings.ReplaceAll(message, path, filepath.Base(path))
+	}
+	for path := filepath.Clean(e.path); path != "." && path != filepath.Dir(path); path = filepath.Dir(path) {
+		message = strings.ReplaceAll(message, path, filepath.Base(path))
+	}
+	return message
+}
+
+func (e redactedBackupPathError) Unwrap() error { return e.err }
+
+func backupPathError(path string, err error) error {
+	return redactedBackupPathError{path: path, err: err}
+}
+
+// pruneBackups keeps the rolling window, the session's first snapshot, and this write.
+// Filenames are sorted descending because their fixed-width timestamps encode
+// chronology. Deletion errors are logged but do not block writes.
+func pruneBackups(dir string, keep int, preserve, newest string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		slog.Warn("backup prune: reading dir failed", "dir", dir, "error", err)
+		slog.Warn("backup prune: reading dir failed", "dir", filepath.Base(dir), "error", backupPathError(dir, err))
 		return
 	}
 
@@ -95,20 +132,22 @@ func pruneBackups(dir string, keep int) {
 	// Sort descending: newest first (timestamp encoded in name, fixed width).
 	sort.Sort(sort.Reverse(sort.StringSlice(names)))
 
-	if len(names) <= keep {
-		return
-	}
-	toDelete := names[keep:]
-	deleted := 0
-	for _, name := range toDelete {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			slog.Warn("backup prune: removing file failed", "file", name, "error", err)
+	deleted, kept := 0, 0
+	for i, name := range names {
+		if i < keep || name == preserve || name == newest {
+			kept++
+			continue
+		}
+		path := filepath.Join(dir, name)
+		if err := os.Remove(path); err != nil {
+			slog.Warn("backup prune: removing file failed", "file", name, "error", backupPathError(path, err))
+			kept++
 		} else {
 			deleted++
 		}
 	}
 	if deleted > 0 {
-		slog.Info("backup prune: deleted old backups", "deleted", deleted, "kept", keep)
+		slog.Info("backup prune: deleted old backups", "deleted", deleted, "kept", kept)
 	}
 }
 
@@ -127,16 +166,16 @@ func (c *Client) backupsDir() string {
 	return c.backupDir
 }
 
-// ListBackups returns the saved flow snapshots, newest first. The timestamp is
-// encoded in the filename with fixed width, so a descending name sort is a
-// reliable chronological order. Returns an empty slice if no backups exist yet.
+// ListBackups returns the saved flow snapshots, newest first. The fixed-width
+// timestamp makes a descending name sort a reliable chronological order.
+// Returns an empty slice if no backups exist yet.
 func (c *Client) ListBackups() ([]BackupInfo, error) {
 	entries, err := os.ReadDir(c.backupsDir())
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading backup dir: %w", err)
+		return nil, fmt.Errorf("reading backup dir %q: %w", filepath.Base(c.backupsDir()), backupPathError(c.backupsDir(), err))
 	}
 
 	var out []BackupInfo
@@ -168,7 +207,7 @@ func (c *Client) ReadBackup(name string) (RawFlow, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(c.backupsDir(), name))
 	if err != nil {
-		return nil, fmt.Errorf("reading backup %q: %w", name, err)
+		return nil, fmt.Errorf("reading backup %q: %w", name, backupPathError(filepath.Join(c.backupsDir(), name), err))
 	}
 	return data, nil
 }

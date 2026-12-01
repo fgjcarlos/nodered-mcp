@@ -1,13 +1,20 @@
 package nodered
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -241,14 +248,267 @@ func TestSnapshotFlows_RetentionPrunesOldBackups(t *testing.T) {
 			count++
 		}
 	}
-	if count != keep {
-		t.Errorf("expected %d backup files after retention prune, got %d", keep, count)
+	if count != keep+1 {
+		t.Errorf("expected rolling window plus session-start backup (%d files), got %d", keep+1, count)
+	}
+	backups, err := c.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) == 0 {
+		t.Fatal("latest backup was pruned")
+	}
+	if _, err := c.ReadBackup(backups[0].Name); err != nil {
+		t.Errorf("latest backup cannot be read: %v", err)
 	}
 }
 
 // TestSnapshotFlows_ZeroKeepDisablesRetention covers issue #109: when
 // BackupKeep is -1 (the sentinel that config maps from NODERED_BACKUP_KEEP=0),
 // all backups must be retained (no pruning).
+func TestSnapshotFlows_PreservesSessionStartAndLatestWhenKeepIsOne(t *testing.T) {
+	dir := t.TempDir()
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: dir, BackupKeep: 1})
+
+	first, err := c.saveFlowSnapshot(RawFlow(`[{"id":"before-session","type":"tab"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var latest string
+	for _, id := range []string{"middle", "latest"} {
+		latest, err = c.saveFlowSnapshot(RawFlow(`[{"id":"` + id + `","type":"tab"}]`))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	backups, err := c.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backups) != 2 {
+		t.Fatalf("keep=1 must retain the session start and latest snapshot; got %d: %+v", len(backups), backups)
+	}
+	for _, name := range []string{filepath.Base(first), filepath.Base(latest)} {
+		if _, err := c.ReadBackup(name); err != nil {
+			t.Errorf("required backup %q cannot be read: %v", name, err)
+		}
+	}
+}
+
+func TestSnapshotFlows_NeverPrunesNewWriteWhenExistingTimestampIsAhead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "flows-99990101-000000.000000000-000001.json"), []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: dir, BackupKeep: 1})
+	if _, err := c.saveFlowSnapshot(RawFlow(`[{"id":"first","type":"tab"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := c.saveFlowSnapshot(RawFlow(`[{"id":"latest","type":"tab"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReadBackup(filepath.Base(latest)); err != nil {
+		t.Fatalf("newly written snapshot was immediately pruned: %v", err)
+	}
+}
+
+func TestOpenSnapshotFile_RetriesExistingNameWithoutOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	stamp := "20261130-120000.000000000"
+	serial := int64(1_798_000_000_000_000_000)
+	conflict := fmt.Sprintf("flows-%s-%019d.json", stamp, serial)
+	conflictPath := filepath.Join(dir, conflict)
+	if err := os.WriteFile(conflictPath, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	file, name, err := openSnapshotFile(dir, stamp, serial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name == conflict || backupSerial(t, name) != uint64(serial+1) {
+		t.Fatalf("exclusive creation did not increment the tied serial: got %q", name)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(conflictPath)
+	if err != nil || string(contents) != "existing" {
+		t.Fatalf("collision overwrote the pre-existing snapshot: %q, %v", contents, err)
+	}
+}
+
+func TestSnapshotFlows_SeparateProcessesKeepDistinctSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	const processes = 2
+	var wg sync.WaitGroup
+	errs := make(chan error, processes)
+	for i := 0; i < processes; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotFlowsSubprocessWriter$")
+			cmd.Env = append(os.Environ(), "BACKUP_SUBPROCESS_DIR="+dir)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				errs <- fmt.Errorf("backup subprocess: %w: %s", err, output)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != processes*20 {
+		t.Fatalf("expected %d distinct snapshots from independent processes, got %d", processes*20, len(entries))
+	}
+}
+
+func TestSnapshotFlows_SequentialProcessesDoNotShareSessionPin(t *testing.T) {
+	dir := t.TempDir()
+	run := func(mode string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotFlowsSubprocessWriter$")
+		cmd.Env = append(os.Environ(), "BACKUP_SUBPROCESS_DIR="+dir, "BACKUP_SUBPROCESS_MODE="+mode)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("backup subprocess %s: %v: %s", mode, err, output)
+		}
+	}
+	run("first")
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: dir})
+	previous, err := c.ListBackups()
+	if err != nil || len(previous) != 2 {
+		t.Fatalf("first process did not preserve session start and rolling backup: %+v, %v", previous, err)
+	}
+	oldSessionStart := previous[1].Name
+	previousMaxSerial := backupSerial(t, previous[0].Name)
+	run("next")
+	current, err := c.ListBackups()
+	if err != nil || len(current) != 1 {
+		t.Fatalf("sequential process inherited old session pin: %+v, %v", current, err)
+	}
+	if current[0].Name == oldSessionStart {
+		t.Fatalf("sequential process kept stale session pin %q", oldSessionStart)
+	}
+	currentSerial := backupSerial(t, current[0].Name)
+	if currentSerial <= previousMaxSerial {
+		t.Fatalf("sequential process suffix restarted/reused: previous max=%d current=%d", previousMaxSerial, currentSerial)
+	}
+}
+
+func backupSerial(t *testing.T, name string) uint64 {
+	t.Helper()
+	parts := strings.Split(strings.TrimSuffix(name, ".json"), "-")
+	suffix := parts[len(parts)-1]
+	if len(suffix) != 19 {
+		t.Fatalf("backup suffix %q is not a fixed-width epoch-nanosecond serial", suffix)
+	}
+	serial, err := strconv.ParseUint(suffix, 10, 64)
+	if err != nil {
+		t.Fatalf("parse backup serial from %q: %v", name, err)
+	}
+	return serial
+}
+
+func TestSnapshotFlowsSubprocessWriter(t *testing.T) {
+	dir := os.Getenv("BACKUP_SUBPROCESS_DIR")
+	if dir == "" {
+		return
+	}
+	count, keep := 20, -1
+	switch os.Getenv("BACKUP_SUBPROCESS_MODE") {
+	case "first":
+		count, keep = 3, 1
+	case "next":
+		count, keep = 1, 1
+	}
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: dir, BackupKeep: keep})
+	for i := 0; i < count; i++ {
+		if _, err := c.saveFlowSnapshot(RawFlow(`[]`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBackupReadErrorsRedactPathsAndKeepClassification(t *testing.T) {
+	root := t.TempDir()
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: root})
+	_, err := c.ReadBackup("missing.json")
+	if !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), root) || !strings.Contains(err.Error(), "missing.json") {
+		t.Errorf("ReadBackup error lost classification or exposed its path: %v", err)
+	}
+
+	// An embedded NUL is rejected as an invalid path on both Unix and Windows;
+	// unlike a regular file used as a directory, it cannot become ErrNotExist.
+	c.backupDir = filepath.Join(root, "not-a-directory\x00")
+	_, err = c.ListBackups()
+	escapedRoot := strings.ReplaceAll(root, `\`, `\\`)
+	if err == nil || strings.Contains(err.Error(), root) || strings.Contains(err.Error(), escapedRoot) || !strings.Contains(err.Error(), "not-a-directory") {
+		t.Errorf("ListBackups error did not redact path: %v", err)
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) {
+		t.Errorf("ListBackups error classification lost *os.PathError: %T %v", err, err)
+	}
+}
+
+func TestSnapshotFlows_BackupErrorsRedactPathsAndKeepClassification(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "not-a-directory")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupDir := filepath.Join(root, "not-a-directory", "..", "not-a-directory", "backups")
+	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: backupDir})
+	_, err := c.saveFlowSnapshot(RawFlow(`[]`))
+	if err == nil {
+		t.Fatal("expected snapshot failure")
+	}
+	if strings.Contains(err.Error(), root) || !strings.Contains(err.Error(), "not-a-directory") {
+		t.Errorf("backup error did not redact absolute path to basename: %v", err)
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) {
+		t.Errorf("backup error classification lost *os.PathError: %T %v", err, err)
+	}
+
+	previousLogger := slog.Default()
+	var logs bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previousLogger)
+	pruneBackups(file, 1, "", "")
+	if strings.Contains(logs.String(), root) || !strings.Contains(logs.String(), "not-a-directory") {
+		t.Errorf("backup log did not redact absolute path to basename: %s", logs.String())
+	}
+}
+
+func TestPruneBackupsLargeKeepAllocatesByDirectorySize(t *testing.T) {
+	dir := t.TempDir()
+	name := "flows-20261130-120000.000000000-000001.json"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("snapshot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	pruneBackups(dir, 1_000_000, "", name)
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Fatalf("one backup with large keep allocated %d bytes; want allocation proportional to entries", allocated)
+	}
+	if contents, err := os.ReadFile(path); err != nil || string(contents) != "snapshot" {
+		t.Fatalf("large keep removed the existing snapshot: %q, %v", contents, err)
+	}
+}
+
 func TestSnapshotFlows_ZeroKeepDisablesRetention(t *testing.T) {
 	const total = 10
 

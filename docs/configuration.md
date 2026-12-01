@@ -79,11 +79,13 @@ in the error.
 | Variable | Default | Flag | Description |
 |---|---|---|---|
 | `NODERED_BACKUP_DIR` | `backups` | — | Where snapshots are written. Relative paths resolve against the MCP process's working directory. |
-| `NODERED_BACKUP_KEEP` | `50` | — | How many backup files to retain. Older ones are pruned after each new snapshot; `0` disables pruning entirely |
+| `NODERED_BACKUP_KEEP` | `50` | — | Rolling window of backups retained after each new snapshot; the first successful snapshot of the active client process/session is also retained (so `1` may keep two). `0` disables pruning entirely |
 
 When connecting to [several Node-RED instances](clients.md#several-node-red-instances),
 set a different absolute backup directory for each MCP server. Servers that
-share a directory can pick up one another's snapshots.
+share a directory can pick up one another's snapshots. The first snapshot is
+pinned only within that client process/session; independently running servers
+sharing a directory can prune another server's session snapshot.
 
 In the container image the backup directory is `/var/lib/nodered-mcp/backups`
 (the image sets `NODERED_BACKUP_DIR` to it and runs as the `nonroot` user, so

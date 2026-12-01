@@ -160,7 +160,11 @@ antes de cada llamada que muta la configuración de flows (`NODERED_BACKUP_DIR`)
 Mantenlo montado: sin
 él, las copias viven en la capa escribible del contenedor y se pierden cuando
 se recrea. `docker run --rm` borra el contenedor, no el volumen con nombre,
-así que recrear el contenedor conserva el historial de copias.
+así que recrear el contenedor conserva el historial de copias. La retención
+rotativa también conserva la primera instantánea correcta anterior a cambios
+de cada proceso/sesión activa del cliente MCP. Los procesos de servidor
+separados que comparten un directorio aún pueden podar las instantáneas de sesión ajenas, así
+que usa un volumen distinto por instancia de Node-RED.
 
 Sustituye `node-red` por el nombre real del contenedor o servicio de Compose.
 No publiques el puerto `8090` más allá de loopback salvo que el firewall del

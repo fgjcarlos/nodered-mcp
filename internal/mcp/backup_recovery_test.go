@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,154 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 )
+
+func TestBackupOperandsDoNotEchoRejectedPaths(t *testing.T) {
+	const backupName = "flows-valid.json"
+	var flowsRequests int
+	failFlows := false
+	s, dir := serverWithMockAndBackups(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/flows":
+			if failFlows {
+				http.Error(w, "runtime unavailable", http.StatusBadGateway)
+				return
+			}
+			_, _ = io.WriteString(w, `[{"id":"live","type":"tab","label":"Live","nodes":[]}]`)
+		case r.Method == http.MethodPost && r.URL.Path == "/flows":
+			flowsRequests++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	writeTestBackup(t, dir, backupName, `[{"id":"saved","type":"tab","label":"Saved","nodes":[]}]`)
+	logs := withCapturedSlog(t, slog.LevelDebug)
+
+	callTool := func(name string, args map[string]any) (bool, string) {
+		t.Helper()
+		raw := registeredToolCall(t, s, name, args)
+		var envelope struct {
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			t.Fatalf("decode %s response: %v: %s", name, err, raw)
+		}
+		var text string
+		for _, content := range envelope.Result.Content {
+			text += content.Text
+		}
+		return envelope.Result.IsError, text
+	}
+
+	if isError, text := callTool("diff_flows", map[string]any{"from": backupName, "to": "current"}); isError || !strings.Contains(text, backupName) {
+		t.Fatalf("valid bare backup diff = error:%t text:%q", isError, text)
+	}
+	if isError, text := callTool("diff_flows", map[string]any{"from": "latest", "to": "current"}); isError || !strings.Contains(text, "latest") {
+		t.Fatalf("diff_flows latest/current = error:%t text:%q", isError, text)
+	}
+	if isError, text := callTool("diff_flows", map[string]any{"from": "current", "to": "latest"}); isError || !strings.Contains(text, "latest") {
+		t.Fatalf("diff_flows current/latest = error:%t text:%q", isError, text)
+	}
+	if isError, text := callTool("restore_backup", map[string]any{"backup": backupName}); isError || !strings.Contains(text, backupName) {
+		t.Fatalf("valid bare backup restore = error:%t text:%q", isError, text)
+	}
+	if isError, text := callTool("restore_backup", map[string]any{"backup": "latest"}); isError || !strings.Contains(text, "Restored flow config") {
+		t.Fatalf("restore_backup latest = error:%t text:%q", isError, text)
+	}
+
+	missing := "flows-missing.json"
+	for _, args := range []map[string]any{
+		{"from": missing, "to": "current"},
+		{"from": "current", "to": missing},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "`+missing+`":`) {
+			t.Errorf("missing bare backup error lost operand context: %q", text)
+		}
+	}
+	failFlows = true
+	for _, args := range []map[string]any{
+		{"from": "current", "to": backupName},
+		{"from": backupName, "to": "current"},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "current":`) {
+			t.Errorf("current-source error lost operand context: %q", text)
+		}
+	}
+	failFlows = false
+
+	beforeDeploys := flowsRequests
+	beforeBackups, err := s.nrClient.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	badOperands := []string{"/private/backups/flows-valid.json", `C:\Users\alice\backups\flows-valid.json`, ".."}
+	for _, operand := range badOperands {
+		for _, tc := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"diff_flows", map[string]any{"from": operand, "to": "current"}},
+			{"diff_flows", map[string]any{"from": "current", "to": operand}},
+			{"restore_backup", map[string]any{"backup": operand}},
+		} {
+			isError, text := callTool(tc.tool, tc.args)
+			if !isError {
+				t.Errorf("%s accepted rejected path %q: %q", tc.tool, operand, text)
+			}
+			if strings.Contains(text, operand) {
+				t.Errorf("%s error echoed rejected path %q: %q", tc.tool, operand, text)
+			}
+		}
+	}
+	if flowsRequests != beforeDeploys {
+		t.Errorf("rejected paths triggered %d extra flow deploys", flowsRequests-beforeDeploys)
+	}
+	afterBackups, err := s.nrClient.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterBackups) != len(beforeBackups) {
+		t.Errorf("rejected paths changed backup count from %d to %d", len(beforeBackups), len(afterBackups))
+	}
+
+	var logText strings.Builder
+	for _, record := range logs.records {
+		logText.WriteString(record.Message)
+		record.Attrs(func(attr slog.Attr) bool {
+			logText.WriteString(attr.Value.String())
+			return true
+		})
+	}
+	for _, operand := range badOperands {
+		if strings.Contains(logText.String(), operand) {
+			t.Errorf("debug/error log echoed rejected path %q: %s", operand, logText.String())
+		}
+	}
+
+	s, _ = serverWithMockAndBackups(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/flows" {
+			_, _ = io.WriteString(w, `[{"id":"live","type":"tab","label":"Live","nodes":[]}]`)
+			return
+		}
+		t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+	})
+	for _, args := range []map[string]any{
+		{"from": "latest", "to": "current"},
+		{"from": "current", "to": "latest"},
+	} {
+		isError, text := callTool("diff_flows", args)
+		if !isError || !strings.Contains(text, `reading "latest": no backups have been saved yet`) {
+			t.Errorf("latest-source error lost operand context: %q", text)
+		}
+	}
+}
 
 func assertStructuralRecoveryNotice(t *testing.T, text string) {
 	t.Helper()

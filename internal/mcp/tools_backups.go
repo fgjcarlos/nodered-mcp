@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
 
@@ -52,15 +53,15 @@ func (s *Server) handleDiffFlows(ctx context.Context, req mcp.CallToolRequest) (
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	to := req.GetString("to", "current")
-	slog.Debug("tool: diff_flows", "from", from, "to", to)
+	slog.Debug("tool: diff_flows")
 
 	before, err := s.resolveFlowSource(ctx, from)
 	if err != nil {
-		return toolResultError(err, fmt.Sprintf("reading %q: %v", from, err))
+		return flowSourceResultError(from, err)
 	}
 	after, err := s.resolveFlowSource(ctx, to)
 	if err != nil {
-		return toolResultError(err, fmt.Sprintf("reading %q: %v", to, err))
+		return flowSourceResultError(to, err)
 	}
 
 	diff := nodered.DiffFlows(before, after)
@@ -75,6 +76,13 @@ func (s *Server) handleDiffFlows(ctx context.Context, req mcp.CallToolRequest) (
 		"%d difference(s) between %q and %q: %d added, %d removed, %d changed.\n\n```json\n%s\n```",
 		diff.Total(), from, to, len(diff.Added), len(diff.Removed), len(diff.Changed), string(out),
 	)), nil
+}
+
+func flowSourceResultError(name string, err error) (*mcp.CallToolResult, error) {
+	if name == "" || name == ".." || strings.ContainsAny(name, `/\\`) {
+		return toolResultError(err, fmt.Sprintf("reading flow source: %v", err))
+	}
+	return toolResultError(err, fmt.Sprintf("reading %q: %v", name, err))
 }
 
 // resolveFlowSource turns a diff operand into a flow configuration. "current"
@@ -121,7 +129,7 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 		}
 		name = backups[0].Name
 	}
-	slog.Debug("tool: restore_backup", "backup", name)
+	slog.Debug("tool: restore_backup")
 
 	// The context lifecycle lock below prevents restore from replacing
 	// temporary nodes during a context write.

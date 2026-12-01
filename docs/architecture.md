@@ -313,10 +313,14 @@ persisted flow configuration.
 - Directory: env `NODERED_BACKUP_DIR` (default `./backups` or OS temp; the
   container image sets it to `/var/lib/nodered-mcp/backups`).
 - Retention: the newest `NODERED_BACKUP_KEEP` snapshots are kept (default
-  50; `0` disables pruning). Pruning never blocks a write.
-- Filename: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<seq>.json` (UTC, plus a
-  per-process counter that keeps two snapshots in the same nanosecond
-  apart).
+  50; `0` disables pruning), plus the first successfully written snapshot of
+  each active client process/session. Thus `1` may retain two files. Pruning
+  never blocks a write. The session pin is process-local; independently running processes
+  sharing a directory may prune another process's snapshots.
+- Filename: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<serial>.json` (UTC). The
+  fixed-width numeric serial is epoch nanoseconds, so sequential processes do
+  not restart it; if two writes have the same timestamp, exclusive creation
+  increments the serial until free, preserving lexical order for that tie.
 - Snapshots cover only the flow structure returned by `GET /flows`, not
   Node-RED's separate encrypted credential store or its keys/configuration.
 - Enables structural recovery via `list_backups` / `restore_backup`, not

@@ -157,7 +157,11 @@ before every mutating call that changes the flow configuration
 (`NODERED_BACKUP_DIR`). Keep it mounted: without
 it the snapshots live in the container's writable layer and are lost when the
 container is recreated. `docker run --rm` removes the container, not the
-named volume, so recreating the container keeps the history of snapshots.
+named volume, so recreating the container keeps the history of snapshots. The
+rolling retention window also preserves the first successful pre-change snapshot
+of each active client process/session. Separate server processes sharing a backup
+directory can still prune one another's session snapshots, so use a separate volume per
+Node-RED instance.
 
 Replace `node-red` with the actual container or Compose service name. Do not
 publish port `8090` beyond loopback unless the host firewall and transport
