@@ -98,9 +98,9 @@ func TestHandleInjectNode_NoPayload(t *testing.T) {
 	}
 }
 
-// With a payload, inject_node wraps the value in the
-// __user_inject_props__ trigger gets inserted into the body so Node-RED 5.x
-// forwards the body to node.receive. The user's payload lands as msg.payload
+// With a message, inject_node wraps it in the
+// __user_inject_props__ trigger the body carries so Node-RED 5.x
+// forwards the body to node.receive. The caller's fields land as msg fields
 // downstream — see InjectNodeWithBody doc comment for the underlying
 // mechanism.
 func TestHandleInjectNode_WithPayload(t *testing.T) {
@@ -119,8 +119,8 @@ func TestHandleInjectNode_WithPayload(t *testing.T) {
 
 	res, err := srv.handleInjectNode(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"id":      "n1",
-			"payload": map[string]any{"foo": 1},
+			"id":  "n1",
+			"msg": map[string]any{"foo": 1},
 		}},
 	})
 	if err != nil {
@@ -130,8 +130,8 @@ func TestHandleInjectNode_WithPayload(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "payload") {
-		t.Errorf("expected the payload success text, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "fired with msg") {
+		t.Errorf("expected the msg success text, got %q", tc.Text)
 	}
 
 	var post capture
@@ -156,10 +156,10 @@ func TestHandleInjectNode_WithPayload(t *testing.T) {
 	if err := json.Unmarshal(props, &propsList); err != nil || len(propsList) != 0 {
 		t.Errorf("expected __user_inject_props__ to be an empty array, got %s", string(props))
 	}
-	// The caller's payload fields reach the wire at the top level —
-	// a "payload" wrapper only appears for non-object payloads
+	// The caller's message fields reach the wire at the top level —
+	// a "payload" wrapper only appears for non-object messages
 	// (scalars / arrays), where buildInjectPayloadBody wraps them
-	// under that key so msg.payload lands as the caller's value.
+	// under that key so the caller's value lands as msg.payload.
 	fooRaw, ok := sent["foo"]
 	if !ok {
 		t.Errorf("expected body[\"foo\"] to be present, got body keys: %v", keysOf(sent))

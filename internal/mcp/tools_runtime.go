@@ -54,6 +54,16 @@ func (s *Server) handleGetDebugMessages(_ context.Context, req mcp.CallToolReque
 
 	snap := s.debugTail.Snapshot(limit, since)
 
+	// Issue #459: one frame can deliver a batch of messages, so the arrival
+	// time tells the caller little about each one. When the flow stamped the
+	// message itself, that is the message's own time; otherwise the arrival
+	// time recorded for that message stands. The order is untouched.
+	for i := range snap.Messages {
+		if ts, ok := debugMessageTime(snap.Messages[i].Data); ok {
+			snap.Messages[i].ReceivedAt = ts
+		}
+	}
+
 	// An empty result has several very different causes, and guessing wrong
 	// sends the model off debugging the wrong thing. Name the actual one.
 	if len(snap.Messages) == 0 {
@@ -104,6 +114,42 @@ func (s *Server) handleGetDebugMessages(_ context.Context, req mcp.CallToolReque
 	return mcp.NewToolResultText(fmt.Sprintf("%s\n\n```json\n%s\n```", header, string(out))), nil
 }
 
+// debugMessageTime reads a debug message's own timestamp when its payload
+// carries one: a flow that stamps msg.timestamp, either as RFC 3339 text or as
+// epoch milliseconds. The /comms debug envelope nests the message under "msg";
+// a payload that is the message itself is accepted too.
+func debugMessageTime(data json.RawMessage) (time.Time, bool) {
+	var envelope struct {
+		Timestamp json.RawMessage `json:"timestamp"`
+		Msg       struct {
+			Timestamp json.RawMessage `json:"timestamp"`
+		} `json:"msg"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return time.Time{}, false
+	}
+	if ts, ok := parseMessageTimestamp(envelope.Timestamp); ok {
+		return ts, true
+	}
+	return parseMessageTimestamp(envelope.Msg.Timestamp)
+}
+
+func parseMessageTimestamp(raw json.RawMessage) (time.Time, bool) {
+	if len(raw) == 0 {
+		return time.Time{}, false
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		ts, err := time.Parse(time.RFC3339, text)
+		return ts, err == nil
+	}
+	var millis int64
+	if err := json.Unmarshal(raw, &millis); err == nil && millis > 0 {
+		return time.UnixMilli(millis).UTC(), true
+	}
+	return time.Time{}, false
+}
+
 // handleGetRuntimeLogs reads the Node-RED runtime log (issue #51).
 //
 // The endpoint is GET /logs?count=<limit> on the admin API. As of
@@ -133,6 +179,7 @@ func (s *Server) handleGetDebugMessages(_ context.Context, req mcp.CallToolReque
 // server-side `since` or `level`, and the issue explicitly asks for
 // them anyway. A model that wants "errors since T" should still get
 // it even when the runtime is older than the spec.
+
 func (s *Server) handleGetRuntimeLogs(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	limit := int(req.GetFloat("limit", 100))
 	if limit <= 0 {
@@ -324,27 +371,10 @@ func filterLogsByTime(in nodered.Logs, since time.Time) nodered.Logs {
 //   - node_id: the cached status of one node.
 //   - flow_id: every node in the flow, joined with the cache. Nodes
 //     in the flow but never seen by the tail are reported as
-//     "unknown" (per the issue's spec: "never seen an event for
-//     that node_id").
-//
-// The query is read-only: no side effect is triggered on the
-// runtime, the admin API is touched only when flow_id is given
-// (to resolve the flow's node ids) and only on a GET.
-
-// handleGetNodeStatus returns the last-known runtime status of a
-// node (issue #51). The data is fed by the /comms WebSocket via a
-// StatusTail that subscribes to status/# events. When the WebSocket
-// is not connected (MCP_DEBUG_STREAM off, or the URL could not be
-// derived from the configured base), the tool returns a clear
-// "stream unavailable" error rather than empty data.
-//
-// Two query shapes:
-//
-//   - node_id: the cached status of one node.
-//   - flow_id: every node in the flow, joined with the cache. Nodes
-//     in the flow but never seen by the tail are reported as
-//     "unknown" (per the issue's spec: "never seen an event for
-//     that node_id").
+//     "no status" (per the issue's spec: "never seen an event for
+//     that node_id"). Group, comment and tab entries are left out
+//     (issue #459): they never publish a status, so listing them
+//     only answered "no status" for nodes that cannot have one.
 //
 // The query is read-only: no side effect is triggered on the
 // runtime, the admin API is touched only when flow_id is given
@@ -401,8 +431,48 @@ func (s *Server) handleGetNodeStatus(ctx context.Context, req mcp.CallToolReques
 			"flow %q has no nodes (or its shape is not what nodered-mcp expected)", flowID,
 		)), nil
 	}
+	ids = keepStatusNodes(raw, ids)
+	if len(ids) == 0 {
+		return mcp.NewToolResultText(fmt.Sprintf(
+			"Flow %q has no nodes with a runtime status: groups, comments and "+
+				"tabs do not publish one.", flowID,
+		)), nil
+	}
 	snap := s.statusTail.Snapshot(ids...)
 	return s.renderFlowStatus(flowID, ids, snap)
+}
+
+// statuslessNodeTypes are the core types that never publish a status event.
+var statuslessNodeTypes = map[string]bool{"group": true, "comment": true, "tab": true}
+
+// keepStatusNodes drops the ids of the flow's group, comment and tab entries
+// (issue #459). ParseFlowNodeIDs returns every id it finds, whatever its type.
+func keepStatusNodes(raw json.RawMessage, ids []string) []string {
+	var nodes []map[string]any
+	var nested struct {
+		Nodes []map[string]any `json:"nodes"`
+	}
+	if err := json.Unmarshal(raw, &nested); err == nil && len(nested.Nodes) > 0 {
+		nodes = nested.Nodes
+	} else if err := json.Unmarshal(raw, &nodes); err != nil {
+		return ids
+	}
+	drop := map[string]bool{}
+	for _, n := range nodes {
+		if t, _ := n["type"].(string); !statuslessNodeTypes[t] {
+			continue
+		}
+		if id, _ := n["id"].(string); id != "" {
+			drop[id] = true
+		}
+	}
+	kept := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !drop[id] {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 // renderNodeStatus turns one (entry, ok) pair into the MCP reply.
@@ -415,11 +485,11 @@ func (s *Server) handleGetNodeStatus(ctx context.Context, req mcp.CallToolReques
 func (s *Server) renderNodeStatus(nodeID string, entry nodered.StatusEntry, ok bool) (*mcp.CallToolResult, error) {
 	if !ok {
 		// Never-seen: the runtime has not published any status
-		// for this id. Render it as "unknown" rather than
-		// "disconnected" — disconnected implies a transition
-		// the cache has not recorded.
+		// for this id. Issue #459: say "no status" rather than
+		// "unknown" — nothing is unknown, there is simply no
+		// status to report.
 		return mcp.NewToolResultText(fmt.Sprintf(
-			"Node %q: unknown (no status events seen on the /comms stream).\n"+
+			"Node %q: no status (the /comms stream has not reported one).\n"+
 				"The node may be a config node, a freshly-deployed node, or an id the "+
 				"model guessed. Wait a few seconds (a deploy is needed for new nodes to "+
 				"start emitting status) and try again.",
@@ -431,11 +501,7 @@ func (s *Server) renderNodeStatus(nodeID string, entry nodered.StatusEntry, ok b
 
 // renderFlowStatus turns a flow-filtered snapshot into the MCP
 // reply. Every node in the flow gets a line; nodes the tail never
-// saw are rendered as "unknown".
-
-// renderFlowStatus turns a flow-filtered snapshot into the MCP
-// reply. Every node in the flow gets a line; nodes the tail never
-// saw are rendered as "unknown".
+// saw are rendered as "no status".
 func (s *Server) renderFlowStatus(flowID string, nodeIDs []string, snap nodered.StatusSnapshot) (*mcp.CallToolResult, error) {
 	byID := make(map[string]nodered.StatusEntry, len(snap.Entries))
 	for _, e := range snap.Entries {
@@ -451,7 +517,7 @@ func (s *Server) renderFlowStatus(flowID string, nodeIDs []string, snap nodered.
 	for _, id := range nodeIDs {
 		e, ok := byID[id]
 		if !ok {
-			fmt.Fprintf(&sb, "\n- %s: unknown (no status events seen)", id)
+			fmt.Fprintf(&sb, "\n- %s: no status (the /comms stream has not reported one)", id)
 			continue
 		}
 		fmt.Fprintf(&sb, "\n- %s", formatStatusEntry(id, e))

@@ -56,7 +56,7 @@ func TestInjectNode_WithoutPayloadCallsOriginal(t *testing.T) {
 }
 
 // TestInjectNode_WithPayloadCallsBody covers the new path: when
-// a payload arg is present, inject_node uses InjectNodeWithBody
+// a message argument is present, inject_node uses InjectNodeWithBody
 // and the body must contain the caller-supplied fields and the
 // __user_inject_props__ trigger.
 func TestInjectNode_WithPayloadCallsBody(t *testing.T) {
@@ -79,8 +79,8 @@ func TestInjectNode_WithPayloadCallsBody(t *testing.T) {
 	srv2 := New(c, Options{Version: "test"})
 	res, err := srv2.handleInjectNode(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"id":      "n1",
-			"payload": map[string]any{"foo": "bar", "n": 42},
+			"id":  "n1",
+			"msg": map[string]any{"foo": "bar", "n": 42},
 		}},
 	})
 	if err != nil {

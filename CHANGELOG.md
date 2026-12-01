@@ -6,6 +6,24 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- `inject_node` takes the message it fires as `msg` (#459). Every field of
+  `msg` becomes a field of the message downstream, so a call can set `topic`,
+  `headers` or any custom key, not just the payload. `payload` is deprecated
+  and now means `msg.payload` only: it used to replace the whole message, so
+  a payload object set every top-level field. When both are given, `msg`
+  wins.
+- `get_debug_messages` gives every message its own `receivedAt` (#459). The
+  message's own timestamp is used when the flow stamped `msg.timestamp`;
+  otherwise the arrival time recorded for that message. The field name and
+  the oldest-first order are unchanged.
+- `get_node_status` leaves `group`, `comment` and `tab` nodes out of the flow
+  view (#459): they never publish a status. A node with no status is reported
+  as `no status` instead of `unknown`.
+- `list_subflows` returns its JSON without HTML escaping (#459), so a `>` in
+  a rule or a function body reads as written instead of `\u003e`.
+
 ### Fixed
 
 - `import_flow` no longer states that deleting the imported copy always

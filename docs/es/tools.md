@@ -337,10 +337,10 @@ y `get_context` y `set_context` siguen usando `id` para los ámbitos de flujo y 
 | `validate_flow` | local | read | Comprobaciones en seco (dry-run) de estructura y de sintaxis del JavaScript de nodos function, más advertencias consultivas para ciertos nodos del núcleo. `func`, `initialize` y `finalize` se analizan como cuerpos de función asíncrona; los problemas de sintaxis indican el nodo, el campo y la ubicación. Un array plano se juzga como un todo: ids únicos entre pestañas, subflujos y nodos de configuración, un tipo en cada entrada y un propietario (pestaña o subflujo) para cada nodo y grupo. Una instancia de un subflujo que no está en la carga útil no es un problema estructural. Una conexión desde un nodo sin salidas, hacia uno sin entradas o que toca un nodo de configuración se notifica como `impossible_wire`, un problema estructural, tanto en el documento de la pestaña como en el array plano |
 | `disable_flow` | `GET /flows` + `POST /flows` | write | |
 | `enable_flow` | `GET /flows` + `POST /flows` | write | |
-| `inject_node` | `POST /inject/:id` | action | Excluida de `--read-only`; carga útil opcional |
+| `inject_node` | `POST /inject/:id` | action | Excluida de `--read-only`; mensaje opcional. `msg` sustituye el mensaje entero; `payload` está obsoleto y solo define `msg.payload` (antes sustituía el mensaje entero), y `msg` gana cuando se pasan los dos |
 | `export_flow` | `GET /flows` | read | Formato de portapapeles del editor: un array plano con la pestaña (`"type":"tab"`) primero, luego sus nodos, y los nodos de configuración globales y las definiciones de subflujo que usan (de forma transitiva) |
 | `import_flow` | `GET /flows` + `POST /flow` | write | Toma el portapapeles plano del editor (exactamente un elemento `tab`; la forma anidada `[{...tab, nodes}]` todavía se acepta). Los ids se conservan salvo que ya exista alguno en la instancia; entonces todos los ids de nodo de la copia se vuelven a generar y se reescriben sus conexiones y referencias. Los subflujos que la instancia tiene se reutilizan; un nodo de configuración global se reutiliza solo cuando la instancia lo tiene como nodo de configuración global del mismo tipo; en caso contrario se crea con ámbito en la nueva pestaña (con un id regenerado cuando su id ya está en uso); un subflujo ausente se rechaza (créalo antes con `create_subflow`). Un elemento con coordenadas de lienzo (`x`/`y`) pero sin `z` se rechaza. La política de tipos de nodo juzga cada elemento del portapapeles antes de contactar con el runtime, incluidos los miembros de las definiciones de subflujo y los nodos de configuración globales que acaban reutilizándose, ya que una instancia de un subflujo reutilizado ejecuta los miembros que tiene la instancia. Una ruta `http in` (método + url, con `/` inicial añadida como hace Node-RED) de la copia que un nodo `http in` habilitado en una pestaña habilitada ya sirve se importa igualmente, y el resultado nombra la ruta, ese nodo y su pestaña. Node-RED elimina todas las entradas de manejador registradas para una ruta cuando se cierra un nodo que la sirve, así que eliminar la copia puede dejar la ruta original sin responder hasta que se vuelva a desplegar su pestaña (`disable_flow` + `enable_flow`, o cualquier despliegue de esa pestaña) |
-| `list_subflows` | `GET /flow/global` | read | |
+| `list_subflows` | `GET /flow/global` | read | El JSON se devuelve sin escapado HTML, así que un `>` en una regla o en el cuerpo de una función se lee tal cual en lugar de `\u003e` |
 | `get_subflow` | `GET /flow/global` | read | |
 | `create_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición |
 | `update_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición; si una instancia queda cableada a una salida eliminada se listan las instancias y se rechaza, o se recortan con `prune_wires` |
@@ -564,11 +564,11 @@ Ejemplos de peticiones:
 | `get_flows_state` | `GET /flows/state` | read | Requiere Node-RED ≥3.0.0; no depende de `runtimeState` |
 | `get_context` | `GET /context/...` | read | Devuelve un arreglo JSON de registros `{key, value, store}`. Con `key`, consulta el almacén predeterminado; sin `key`, lista todos. Si no hay valores, devuelve `[]`. |
 | `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Ayudante temporal en Node-RED 5.x; ámbito global o de flujo. Las claves con `.` o `[` requieren `path: true`. |
-| `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta |
+| `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta. Cada mensaje lleva su propio `receivedAt`: la marca del propio mensaje cuando el flujo definió `msg.timestamp`, si no su hora de llegada |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
 | `get_runtime_info` | complemento de `get_diagnostics` | read | Vista del servidor MCP sobre el runtime |
-| `get_node_status` | `/comms` WebSocket | read | |
+| `get_node_status` | `/comms` WebSocket | read | Los nodos group, comment y tab se omiten (no publican estado); un nodo que el tail nunca vio se informa como `no status` |
 | `set_flows_state` | `POST /flows/state` | write | Requiere `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
 | `diff_flows` | local + `GET /flows` | read | Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
@@ -621,10 +621,11 @@ el cliente puede ofrecerte, por ejemplo «explica este flujo».
 ## Detección de la versión de Node-RED
 
 Algunas herramientas necesitan una versión mínima de Node-RED: `set_context` e
-`inject_node` con carga útil necesitan 5.0.0, `get_diagnostics` necesita
+`inject_node` con un mensaje (`msg`, o el obsoleto `payload`)
+necesitan 5.0.0, `get_diagnostics` necesita
 3.1.0 y `get_flows_state` necesita 3.0.0. El MCP lee la versión de
 `GET /settings` al arrancar e informa de estos requisitos en
-`get_runtime_info`. Para `set_context` e `inject_node` con carga útil, el MCP
+`get_runtime_info`. Para `set_context` e `inject_node` con un mensaje, el MCP
 también comprueba la versión antes de la operación, de modo que esa
 comprobación no depende de que una llamada anterior haya calentado la caché.
 

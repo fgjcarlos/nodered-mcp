@@ -84,7 +84,7 @@ func TestRenderFlowStatus_ConnectedIncludesAllNodes(t *testing.T) {
 
 func TestRenderFlowStatus_UnknownNodesAreFlagged(t *testing.T) {
 	// n_unknown is in the flow but not in the snapshot — handler
-	// must render it as "unknown" rather than dropping it.
+	// must render it as "no status" rather than dropping it.
 	s := &Server{}
 	snap := nodered.StatusSnapshot{
 		Connected: true,
@@ -99,8 +99,8 @@ func TestRenderFlowStatus_UnknownNodesAreFlagged(t *testing.T) {
 	if !strings.Contains(tc.Text, "n_unknown") {
 		t.Errorf("body should mention unknown node, got %q", tc.Text)
 	}
-	if !strings.Contains(tc.Text, "unknown") {
-		t.Errorf("body should flag unknown status, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "no status") {
+		t.Errorf("body should flag the missing status, got %q", tc.Text)
 	}
 }
 

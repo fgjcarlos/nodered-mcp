@@ -1005,7 +1005,7 @@ func TestGetNodeStatus_RequiresIdOrFlow(t *testing.T) {
 
 // TestGetNodeStatus_UnknownNode covers the audit's "never seen"
 // case: a model asks about an id the cache has no record of.
-// The reply must say "unknown", not "disconnected" — they mean
+// The reply must say "no status", not "disconnected" — they mean
 // different things to the operator.
 func TestGetNodeStatus_UnknownNode(t *testing.T) {
 	s := newTestServerDebugStream(t, false, true)
@@ -1017,8 +1017,8 @@ func TestGetNodeStatus_UnknownNode(t *testing.T) {
 		t.Fatalf("expected a non-error result, got %+v", res)
 	}
 	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "unknown") {
-		t.Errorf("expected 'unknown' in the reply, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "no status") {
+		t.Errorf("expected 'no status' in the reply, got %q", tc.Text)
 	}
 }
 

@@ -296,8 +296,8 @@ func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 
 	res, err := s.handleInjectNode(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"id":      "n1",
-			"payload": map[string]any{"foo": 1},
+			"id":  "n1",
+			"msg": map[string]any{"foo": 1},
 		}},
 	})
 	if err != nil {
@@ -392,8 +392,8 @@ func TestHandleInjectNode_PayloadProceedsOnSupportedVersion(t *testing.T) {
 
 	res, err := s.handleInjectNode(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"id":      "n1",
-			"payload": map[string]any{"foo": 2},
+			"id":  "n1",
+			"msg": map[string]any{"foo": 2},
 		}},
 	})
 	if err != nil {
@@ -403,8 +403,8 @@ func TestHandleInjectNode_PayloadProceedsOnSupportedVersion(t *testing.T) {
 		t.Fatalf("expected success on NR 5.0.1, got %+v", res.Content)
 	}
 	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "payload") {
-		t.Errorf("expected the payload success text, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "fired with msg") {
+		t.Errorf("expected the msg success text, got %q", tc.Text)
 	}
 	if strings.Contains(tc.Text, "version was not detected") {
 		t.Errorf("known-supported run should not carry the unknown-version suffix, got %q", tc.Text)
@@ -432,8 +432,8 @@ func TestHandleInjectNode_PayloadProceedsOnUnknownVersion_WithNotice(t *testing.
 
 	res, err := s.handleInjectNode(context.Background(), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Arguments: map[string]any{
-			"id":      "n1",
-			"payload": map[string]any{"foo": 3},
+			"id":  "n1",
+			"msg": map[string]any{"foo": 3},
 		}},
 	})
 	if err != nil {
@@ -443,8 +443,8 @@ func TestHandleInjectNode_PayloadProceedsOnUnknownVersion_WithNotice(t *testing.
 		t.Fatalf("expected success on unknown version, got %+v", res.Content)
 	}
 	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "payload") {
-		t.Errorf("expected the payload success text, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "fired with msg") {
+		t.Errorf("expected the msg success text, got %q", tc.Text)
 	}
 	if !strings.Contains(tc.Text, "version was not detected") {
 		t.Errorf("unknown-version payload inject must carry the notice suffix, got %q", tc.Text)

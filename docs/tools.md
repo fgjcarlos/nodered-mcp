@@ -305,10 +305,10 @@ and `set_context` still use `id` for flow and node scopes.
 | `validate_flow` | local | read | Dry-run structural and function-node JavaScript syntax checks plus advisory warnings for selected core nodes. `func`, `initialize` and `finalize` are parsed as async function bodies; syntax issues report the node, field and location. A flat array is judged as a whole: unique ids across tabs, subflows and config nodes, a type on every entry, and an owner (tab or subflow) for every node and group. An instance of a subflow not in the payload is not a structural issue. A wire from a node without outputs, into one without inputs or touching a config node is reported as `impossible_wire`, a structural issue, on both the tab document and the flat array shapes |
 | `disable_flow` | `GET /flows` + `POST /flows` | write | |
 | `enable_flow` | `GET /flows` + `POST /flows` | write | |
-| `inject_node` | `POST /inject/:id` | action | Excluded from `--read-only`; optional payload |
+| `inject_node` | `POST /inject/:id` | action | Excluded from `--read-only`; optional message. `msg` replaces the whole message; `payload` is deprecated and sets only `msg.payload` (it used to replace the whole message), and `msg` wins when both are given |
 | `export_flow` | `GET /flows` | read | Editor clipboard format: a flat array with the tab (`"type":"tab"`) first, then its nodes, and the global config nodes and subflow definitions they use (transitively) |
 | `import_flow` | `GET /flows` + `POST /flow` | write | Takes the flat editor clipboard (exactly one `tab` element; the nested `[{...tab, nodes}]` shape is still accepted). Ids are kept unless one already exists on the instance; then every node id of the copy is reminted and its wires and references rewritten. Subflows the instance has are reused; a global config node is reused only when the instance has it as a global config node of the same type, otherwise it is created scoped to the new tab (under a reminted id when its id is taken); a missing subflow is refused (create it first with `create_subflow`). An element with canvas coordinates (`x`/`y`) but no `z` is refused. The node-type policy judges every element of the clipboard before the runtime is contacted, including the members of subflow definitions and the global config nodes that end up reused, since an instance of a reused subflow runs the members the instance has. An `http in` route (method + url, leading `/` added as Node-RED does) of the copy that an enabled `http in` node on an enabled tab already serves is still imported, and the result names the route, that node and its tab. Node-RED removes every handler entry registered for a path when a node serving it is closed, so deleting the copy can leave the original route unanswered until its tab is redeployed (`disable_flow` + `enable_flow`, or any deploy of that tab) |
-| `list_subflows` | `GET /flow/global` | read | |
+| `list_subflows` | `GET /flow/global` | read | The JSON is returned without HTML escaping, so a `>` in a rule or function body reads as written instead of `\u003e` |
 | `get_subflow` | `GET /flow/global` | read | |
 | `create_subflow` | `PUT /flow/global` | write | The definition's topology is validated first |
 | `update_subflow` | `PUT /flow/global` | write | The definition's topology is validated first; instances wired to a removed output are listed and the update refused, or trimmed with `prune_wires` |
@@ -528,11 +528,11 @@ Example requests:
 | `get_flows_state` | `GET /flows/state` | read | Requires Node-RED ≥3.0.0; not gated by `runtimeState` |
 | `get_context` | `GET /context/...` | read | Returns a JSON array of `{key, value, store}` records. With `key`, reads the default store; without it, lists all stores. No values: `[]`. |
 | `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Temporary helper; Node-RED 5.x, global or flow scope. Keys containing `.` or `[` require `path: true`. |
-| `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects |
+| `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects. Each message carries its own `receivedAt`: the message's own timestamp when the flow stamped `msg.timestamp`, otherwise its arrival time |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
 | `get_runtime_info` | companion to `get_diagnostics` | read | MCP server view of the runtime |
-| `get_node_status` | `/comms` WebSocket | read | |
+| `get_node_status` | `/comms` WebSocket | read | Group, comment and tab nodes are left out (they publish no status); a node the tail never saw is reported as `no status` |
 | `set_flows_state` | `POST /flows/state` | write | Requires `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
 | `diff_flows` | local + `GET /flows` | read | Ignores runtime `_users` metadata on global config nodes |
@@ -584,10 +584,11 @@ offer you, for example "explain this flow".
 ## Node-RED version detection
 
 A few tools need a minimum Node-RED version: `set_context` and
-`inject_node` with a payload need 5.0.0, `get_diagnostics` needs
+`inject_node` with a message (`msg`, or the deprecated `payload`)
+need 5.0.0, `get_diagnostics` needs
 3.1.0, and `get_flows_state` needs 3.0.0. The MCP reads the version from
 `GET /settings` at startup and reports these requirements in
-`get_runtime_info`. For `set_context` and `inject_node` with a payload,
+`get_runtime_info`. For `set_context` and `inject_node` with a message,
 the MCP also checks the version before the operation, so that check
 does not depend on an earlier call having warmed the cache.
 

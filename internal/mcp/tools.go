@@ -471,18 +471,26 @@ func (s *Server) registerTools() {
 				"Manually fire an inject node by its ID (POST /inject/:id), kicking "+
 				"off a flow on demand without opening the editor.\n\n"+
 				"By default the inject fires with whatever the node was configured "+
-				"to send (its payload, topic, etc.). Pass `payload` to override "+
-				"the message: the runtime forwards the body to node.receive when "+
+				"to send (its payload, topic, etc.). Pass `msg` to override the whole "+
+				"message: the runtime forwards the body to node.receive when "+
 				"it carries the magic __user_inject_props__ trigger, so an "+
 				"empty array there means \"use this body as msg\" — perfect for "+
 				"commissioning a flow with a specific input (\"what happens if "+
-				"msg.payload = 'foo'?\"). The payload is sent as a JSON object "+
-				"or JSON-encoded string; anything json.Unmarshal accepts.",
+				"msg.payload = 'foo'?\"). The message is sent as a JSON object "+
+				"or JSON-encoded string; anything json.Unmarshal accepts.\n\n"+
+				"`payload` is deprecated: it is a shortcut for `msg.payload`, kept so "+
+				"existing callers keep working. Pass `msg` instead — a `payload` on "+
+				"its own only sets the message's payload, it does not replace the "+
+				"whole message. When both are given, `msg` wins.",
 		),
 		mcp.WithString("id", mcp.Required(),
 			mcp.Description("The ID of the inject node to trigger.")),
+		mcp.WithObject("msg",
+			mcp.Description("Optional. The whole message to send through the inject, as a JSON object or a JSON-encoded string: every field becomes a property of the message downstream (e.g. {\"topic\":\"a\",\"payload\":1}). Omit to fire the inject with its configured message."),
+			mcp.AdditionalProperties(true),
+		),
 		mcp.WithObject("payload",
-			mcp.Description("Optional. The msg payload to send through the inject. A JSON object (e.g. {\"foo\":1}) or a JSON-encoded string (e.g. \"42\" or \"[1,2,3]\"). Omit to fire the inject with its configured payload."),
+			mcp.Description("Deprecated: use msg instead. A shortcut for msg.payload — the value becomes the message's payload field. A JSON object (e.g. {\"foo\":1}) or a JSON-encoded string (e.g. \"42\" or \"[1,2,3]\"). Ignored when msg is given."),
 			mcp.AdditionalProperties(true),
 		),
 	)
@@ -777,7 +785,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("node_id",
 			mcp.Description("The node to look up. Mutually exclusive with flow_id.")),
 		mcp.WithString("flow_id",
-			mcp.Description("The flow tab whose nodes you want to enumerate. The tool resolves the flow's node ids and joins them with the status cache; nodes in the flow but never seen by the tail are reported as \"unknown\".")),
+			mcp.Description("The flow tab whose nodes you want to enumerate. The tool resolves the flow's node ids and joins them with the status cache; group, comment and tab entries are left out, and nodes in the flow but never seen by the tail are reported as \"no status\".")),
 	)
 	s.addReadTool(getNodeStatus, s.handleGetNodeStatus)
 
