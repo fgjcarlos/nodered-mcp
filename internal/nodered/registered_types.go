@@ -6,23 +6,39 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
 
+// defaultRegisteredTypesTTL bounds how long a palette snapshot is trusted.
+// A module added or removed outside MCP (editor, CLI, npm) becomes visible
+// after this window without restarting the server; the cache still keeps
+// repeated writes inside the window from re-reading GET /nodes.
+const defaultRegisteredTypesTTL = 30 * time.Second
+
 type registeredTypeCache struct {
-	mu    sync.Mutex
-	types map[string]bool
+	mu        sync.Mutex
+	types     map[string]bool
+	fetchedAt time.Time
 }
 
+// registeredTypes returns the palette snapshot, refreshing it once the
+// freshness window has elapsed. A refresh failure is returned to the caller,
+// which refuses the write: a validation may never be decided on a snapshot
+// known to be past its window.
 func (c *Client) registeredTypes(ctx context.Context) (map[string]bool, error) {
 	cache := &c.registeredTypesCache
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if cache.types != nil {
+	if cache.types != nil && c.clockNow().Sub(cache.fetchedAt) < c.paletteTTL() {
 		return cache.types, nil
 	}
 	modules, err := c.ListNodes(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("checking registered node types: %w", err)
+		// Drop the expired snapshot so the next attempt retries the read
+		// instead of serving data the window has already rejected.
+		cache.types = nil
+		cache.fetchedAt = time.Time{}
+		return nil, fmt.Errorf("refreshing the node palette to validate this write: %w; nothing was deployed — run list_nodes to inspect the palette, then retry", err)
 	}
 	types := make(map[string]bool)
 	for _, module := range modules {
@@ -31,7 +47,26 @@ func (c *Client) registeredTypes(ctx context.Context) (map[string]bool, error) {
 		}
 	}
 	cache.types = types
+	cache.fetchedAt = c.clockNow()
 	return types, nil
+}
+
+// paletteTTL is the configured freshness window, defaulting to
+// defaultRegisteredTypesTTL when a Client was not built through NewClient.
+func (c *Client) paletteTTL() time.Duration {
+	if c.registeredTypesTTL > 0 {
+		return c.registeredTypesTTL
+	}
+	return defaultRegisteredTypesTTL
+}
+
+// clockNow reads the clock used for the freshness window; it is injectable so
+// tests advance time instead of sleeping.
+func (c *Client) clockNow() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 func (c *Client) invalidateRegisteredTypes() {
