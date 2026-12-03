@@ -3,6 +3,7 @@ package nodered
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,11 +45,21 @@ func portRuntime(t *testing.T) (*Client, *[]json.RawMessage) {
 			}
 			_, _ = w.Write(body)
 		case r.Method == "POST" && r.URL.Path == "/flows":
+			// A tab write posts the revisioned envelope; a full deployment
+			// posts the bare array.
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("reading deployment: %v", err)
+			}
 			var dep struct {
 				Flows []json.RawMessage `json:"flows"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&dep); err != nil {
-				t.Errorf("decoding deployment: %v", err)
+			if err := json.Unmarshal(body, &dep); err != nil || dep.Flows == nil {
+				var arr []json.RawMessage
+				if err := json.Unmarshal(body, &arr); err != nil {
+					t.Errorf("decoding deployment: %v", err)
+				}
+				dep.Flows = arr
 			}
 			posted = dep.Flows
 			w.WriteHeader(http.StatusNoContent)
@@ -196,5 +207,97 @@ func TestValidateInstancePorts(t *testing.T) {
 				t.Fatalf("expected %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+// The whole-configuration paths of issue #477 go through the shared walk.
+//
+// portFixtureOverflowTab is the fixture tab with its instance wired on three
+// ports of a definition that has one, in the nested shape update_flow takes.
+const portFixtureOverflowTab = `{"id":"tab_x","label":"X","nodes":[
+	{"id":"n1","type":"debug","z":"tab_x","x":100,"y":100,"wires":[]},
+	{"id":"n2","type":"debug","z":"tab_x","x":100,"y":140,"wires":[]},
+	{"id":"inst","type":"subflow:sf_a","z":"tab_x","x":200,"y":100,"wires":[["n1"],["n2"],["n1"]]}]}`
+
+// portConfig is the flat configuration the whole-configuration paths are
+// given: the tab, and the definition of its instance when asked for.
+func portConfig(t *testing.T, tab string, withDefinition bool) []json.RawMessage {
+	t.Helper()
+	items := FlowArray(testRevisionedTab(t, tab))
+	if withDefinition {
+		items = append(items, json.RawMessage(portFixtureDefinition))
+	}
+	return items
+}
+
+// TestSetFlows_InstanceWiredPastOutputs is S1: a configuration whose instance
+// is wired past its definition's outputs is refused by set_flows, with the
+// message instantiate_subflow uses, and nothing is deployed.
+func TestSetFlows_InstanceWiredPastOutputs(t *testing.T) {
+	c, posted := portRuntime(t)
+	err := c.SetFlows(context.Background(), portConfig(t, portFixtureOverflowTab, true))
+	refusedNothingWritten(t, c, err, posted, portFixtureRefusal)
+}
+
+// TestUpdateFlow_InstanceWiredPastOutputs is S2: the same instance in a tab
+// document is refused by update_flow, and nothing is deployed.
+func TestUpdateFlow_InstanceWiredPastOutputs(t *testing.T) {
+	c, posted := portRuntime(t)
+	err := c.UpdateFlow(context.Background(), "tab_x", RawFlow(portFixtureOverflowTab))
+	refusedNothingWritten(t, c, err, posted, portFixtureRefusal)
+}
+
+// TestRestoreFlows_InstanceWiredPastOutputs is S3: the same instance in a
+// snapshot is refused by restore_backup, and nothing is written.
+func TestRestoreFlows_InstanceWiredPastOutputs(t *testing.T) {
+	c, posted := portRuntime(t)
+	backup, err := json.Marshal(portConfig(t, portFixtureOverflowTab, true))
+	if err != nil {
+		t.Fatalf("encoding backup: %v", err)
+	}
+	refusedNothingWritten(t, c, c.RestoreFlows(context.Background(), RawFlow(backup)), posted, portFixtureRefusal)
+}
+
+// TestSetFlows_InstancePortsUnknownWithoutDefinition is S4: the configuration
+// carries the instance but not its definition, so the port count is unknown
+// and the instance is refused as a missing subflow instead.
+func TestSetFlows_InstancePortsUnknownWithoutDefinition(t *testing.T) {
+	c, posted := portRuntime(t)
+	err := c.SetFlows(context.Background(), portConfig(t, portFixtureOverflowTab, false))
+	if err == nil {
+		t.Fatal("expected the configuration to be refused")
+	}
+	if !strings.Contains(err.Error(), "carries no definition") {
+		t.Errorf("expected the missing-subflow refusal, got %v", err)
+	}
+	if strings.Contains(err.Error(), "output(s)") {
+		t.Errorf("the port count was judged without a definition: %v", err)
+	}
+	if *posted != nil {
+		t.Errorf("a refused write deployed: %s", rawJSON(*posted))
+	}
+}
+
+// TestSetFlows_InstanceWithinOutputs is S6: an instance whose definition is
+// present and whose wires fit it is still deployed.
+func TestSetFlows_InstanceWithinOutputs(t *testing.T) {
+	c, posted := portRuntime(t)
+	if err := c.SetFlows(context.Background(), portConfig(t, portFixtureTab, true)); err != nil {
+		t.Fatalf("SetFlows: %v", err)
+	}
+	if *posted == nil {
+		t.Fatal("the fitting instance was not deployed")
+	}
+}
+
+// TestUpdateFlow_InstanceWithinOutputs is S6 on the tab write path: the walk
+// that judges a single tab accepts a fitting instance.
+func TestUpdateFlow_InstanceWithinOutputs(t *testing.T) {
+	c, posted := portRuntime(t)
+	if err := c.UpdateFlow(context.Background(), "tab_x", RawFlow(portFixtureTab)); err != nil {
+		t.Fatalf("UpdateFlow: %v", err)
+	}
+	if *posted == nil {
+		t.Fatal("the fitting instance was not deployed")
 	}
 }

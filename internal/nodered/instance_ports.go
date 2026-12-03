@@ -3,14 +3,14 @@ package nodered
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // The runtime indexes a subflow instance's wires by the outputs of its
 // definition, so a port past them can never fire (issue #473).
-// validateInstancePorts is the one guard every write path that carries an
-// instance shares: add_node, update_node, connect_nodes and
-// instantiate_subflow.
+// validateInstancePorts is the guard the edit paths that carry an instance
+// share (add_node, update_node, connect_nodes and instantiate_subflow); the
+// whole-configuration walk applies the same rule through readInstanceWires
+// (issue #477).
 //
 // flows is the flat configuration the edit was built on, which is where the
 // definition is resolved. A configuration that does not carry it leaves the
@@ -18,29 +18,48 @@ import (
 // policy declaredOutputs applies to a node type it cannot judge. A malformed
 // wires value is refused either way.
 func validateInstancePorts(node json.RawMessage, flows []json.RawMessage) error {
+	inst, err := readInstanceWires(node)
+	if err != nil || !inst.present {
+		return err
+	}
+	if outputs, known := subflowDefinitionOutputs(inst.id, flows); known && inst.ports > outputs {
+		return instanceWiresError(inst.id, outputs, inst.ports)
+	}
+	return nil
+}
+
+// instanceWires is the port list one entry declares. present is false for a
+// node that is not an instance, and for an instance whose wires are absent or
+// null: there is no port list to judge.
+type instanceWires struct {
+	id      string
+	ports   int
+	present bool
+}
+
+// readInstanceWires reads the port list of a subflow instance. A malformed
+// wires value is refused with the wording the write paths have always used;
+// on the whole-configuration walk it is the wire rules' to report instead.
+func readInstanceWires(node json.RawMessage) (instanceWires, error) {
 	var decoded map[string]json.RawMessage
 	if err := json.Unmarshal(node, &decoded); err != nil {
-		return nil
+		return instanceWires{}, nil
 	}
-	typ := nodeType(decoded)
-	id := strings.TrimPrefix(typ, "subflow:")
-	if id == "" || id == typ {
-		return nil
+	id, ok := subflowInstanceType(nodeType(decoded))
+	if !ok {
+		return instanceWires{}, nil
 	}
 	wires, present := decoded["wires"]
 	if !present || jsonTypeOf(wires) == "null" {
-		return nil
+		return instanceWires{id: id}, nil
 	}
 	var ports [][]json.RawMessage
 	if err := json.Unmarshal(wires, &ports); err != nil {
 		// The guard the deployment already applied, moved ahead of it: the
 		// wording stays the one the write path has always produced.
-		return &FlowGuardError{Message: invalidWiresMessage(nodeID(decoded), wires)}
+		return instanceWires{id: id}, &FlowGuardError{Message: invalidWiresMessage(nodeID(decoded), wires)}
 	}
-	if outputs, known := subflowDefinitionOutputs(id, flows); known && len(ports) > outputs {
-		return instanceWiresError(id, outputs, len(ports))
-	}
-	return nil
+	return instanceWires{id: id, ports: len(ports), present: true}, nil
 }
 
 // subflowDefinitionOutputs is the number of outputs of the definition an
