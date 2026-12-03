@@ -209,6 +209,10 @@ type FlowIssue struct {
 func ValidateFlow(flow RawFlow) []FlowIssue { return validateFlow(flow, true) }
 
 func validateFlow(flow RawFlow, checkFunctionSyntax bool) []FlowIssue {
+	return validateFlowMode(flow, checkFunctionSyntax, "", "")
+}
+
+func validateFlowMode(flow RawFlow, checkFunctionSyntax bool, mode, tabID string) []FlowIssue {
 	doc, err := decodeFlow(flow)
 	if err != nil {
 		return []FlowIssue{{
@@ -225,10 +229,10 @@ func validateFlow(flow RawFlow, checkFunctionSyntax bool) []FlowIssue {
 	seen := make(map[string]bool, len(doc.Nodes)+len(doc.Configs))
 
 	for _, node := range doc.Nodes {
-		issues = append(issues, nodeIssues(node, doc, seen, true, checkFunctionSyntax)...)
+		issues = append(issues, nodeIssues(node, doc, seen, true, checkFunctionSyntax, mode, tabID)...)
 	}
 	for _, node := range doc.Configs {
-		issues = append(issues, nodeIssues(node, doc, seen, false, checkFunctionSyntax)...)
+		issues = append(issues, nodeIssues(node, doc, seen, false, checkFunctionSyntax, mode, tabID)...)
 	}
 
 	// Wires are validated against the union of both collections.
@@ -247,7 +251,7 @@ func validateFlow(flow RawFlow, checkFunctionSyntax bool) []FlowIssue {
 }
 
 // nodeIssues runs the per-node rules over one node of a tab document.
-func nodeIssues(node map[string]json.RawMessage, doc *flowDoc, seen map[string]bool, requireXY, checkFunctionSyntax bool) []FlowIssue {
+func nodeIssues(node map[string]json.RawMessage, doc *flowDoc, seen map[string]bool, requireXY, checkFunctionSyntax bool, mode, tabID string) []FlowIssue {
 	var issues []FlowIssue
 	if issue := checkNode(node, seen, requireXY); issue != nil {
 		issues = append(issues, *issue)
@@ -255,7 +259,7 @@ func nodeIssues(node map[string]json.RawMessage, doc *flowDoc, seen map[string]b
 	if raw, ok := node["type"]; typeMissing(raw, ok) {
 		issues = append(issues, missingTypeIssue(nodeID(node)))
 	}
-	if issue := checkZRef(node, doc); issue != nil {
+	if issue := checkZRef(node, doc, mode, tabID); issue != nil {
 		issues = append(issues, *issue)
 	}
 	if checkFunctionSyntax {
@@ -503,12 +507,25 @@ func validateLinkShapes(nodes, configs []map[string]json.RawMessage) []FlowIssue
 // takes: Node-RED assigns the new tab id on POST and rewrites every z to
 // match, so a z there is provisional rather than a bad reference and is
 // not reported (issue #452).
-func checkZRef(node map[string]json.RawMessage, doc *flowDoc) *FlowIssue {
+func checkZRef(node map[string]json.RawMessage, doc *flowDoc, mode, tabID string) *FlowIssue {
 	z := stringField(node, "z")
 	if z == "" {
 		return nil
 	}
-	tabID := stringField(doc.Extra, "id")
+	documentID := stringField(doc.Extra, "id")
+	if mode == "create" {
+		return nil
+	}
+	if mode == "update" {
+		if tabID == "" {
+			tabID = documentID
+		}
+		if tabID == "" {
+			return nil
+		}
+	} else {
+		tabID = documentID
+	}
 	if tabID == "" || z == tabID {
 		return nil
 	}
@@ -552,11 +569,18 @@ func badZMessage(id, z string) string {
 // through to ValidateFlow, which reports a single invalid_document issue.
 // That keeps the "this is not a flow document" answer for genuinely
 // broken input (issue #413 made the flat shape acceptable at all).
-func ValidateFlows(raw RawFlow) []FlowIssue {
+func ValidateFlows(raw RawFlow) []FlowIssue { return validateFlowsMode(raw, "", "") }
+
+// ValidateFlowsMode adds create/update context for a nested tab document. Flat configurations keep their existing verdict.
+func ValidateFlowsMode(raw RawFlow, mode, tabID string) []FlowIssue {
+	return validateFlowsMode(raw, mode, tabID)
+}
+
+func validateFlowsMode(raw RawFlow, mode, tabID string) []FlowIssue {
 	var arr []json.RawMessage
 	if err := json.Unmarshal(raw, &arr); err != nil {
 		// Not a JSON array; treat as a single tab doc.
-		return ValidateFlow(raw)
+		return validateFlowMode(raw, true, mode, tabID)
 	}
 	if !hasIdentifiedTab(arr) {
 		// A flat array with no tabs is not a valid flow document; let

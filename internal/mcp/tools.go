@@ -279,9 +279,12 @@ func (s *Server) registerTools() {
 			"Run the structural checks the write path applies (dangling wires, "+
 				"duplicate or missing ids, missing types, missing x/y canvas coordinates, and "+
 				"JavaScript syntax in function-node func/initialize/finalize bodies) "+
-				"against a flow document WITHOUT writing it. A flat array (the GET /flows "+
-				"shape) is checked as a whole: ids must be unique across every tab, "+
-				"subflow and config node, and every node and group must belong to a tab "+
+				"against a flow document WITHOUT writing it. Optional mode=create ignores provisional "+
+				"node z ownership in a tab document; mode=update checks z against id (or the "+
+				"document's top-level id). If neither id is available, update mode refuses the "+
+				"request. Without mode, today's checks apply. Mode does not affect flat "+
+				"arrays (the GET /flows shape), which are always checked as a whole: ids must "+
+				"be unique across every tab, subflow and config node, and every node and group must belong to a tab "+
 				"or a subflow definition. Returns every issue found so the "+
 				"caller can fix them all at once, rather than discover one per failed "+
 				"deploy. Also reports advisory warnings for selected core nodes: output counts, "+
@@ -290,6 +293,10 @@ func (s *Server) registerTools() {
 		),
 		mcp.WithString("flow", mcp.Required(),
 			mcp.Description("The flow document as a JSON string (same shape as create_flow).")),
+		mcp.WithString("mode",
+			mcp.Description("Optional tab-document context: create ignores provisional z ownership; update validates it against id, falling back to the document's top-level id. If neither is available, update mode refuses the request. Flat arrays are judged as today regardless of mode."),
+			mcp.Enum("create", "update")),
+		flowTabIDArgs("Tab id for mode=update; falls back to the document's top-level id."),
 	)
 	s.addReadTool(validateFlow, s.handleValidateFlow)
 

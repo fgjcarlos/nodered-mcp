@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- `validate_flow` accepts optional `mode="create" | "update"` context (#478). Create mode ignores provisional node `z` ownership for tab documents; update mode checks against the supplied `id` or the document's top-level id. Flat arrays and calls without a mode retain their existing behavior.
 - `inject_node` takes the message it fires as `msg` (#459). Every field of
   `msg` becomes a field of the message downstream, so a call can set `topic`,
   `headers` or any custom key, not just the payload. `payload` is deprecated
