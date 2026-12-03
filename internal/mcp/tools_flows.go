@@ -377,8 +377,35 @@ func (s *Server) handleValidateFlow(_ context.Context, req mcp.CallToolRequest) 
 	}
 	slog.Debug("tool: validate_flow")
 
+	mode := req.GetString("mode", "")
+	if mode != "" && mode != "create" && mode != "update" {
+		return mcp.NewToolResultError(fmt.Sprintf(`mode must be "create" or "update", got %q`, mode)), nil
+	}
+	args := req.GetArguments()
+	_, hasID := args["id"]
+	_, hasFlowID := args["flow_id"]
+	id := ""
+	if hasID || hasFlowID {
+		if mode != "update" {
+			return mcp.NewToolResultError(`id is read only with mode "update": pass mode "update" to check z against it`), nil
+		}
+		if id, err = flowIDArg(req); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+	}
+	if mode == "update" && id == "" {
+		var doc struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			id = doc.ID
+		}
+		if id == "" {
+			return mcp.NewToolResultError(`mode "update" requires an id parameter or a top-level document id`), nil
+		}
+	}
 	flow := nodered.RawFlow(raw)
-	issues := nodered.ValidateFlows(flow)
+	issues := nodered.ValidateFlowsMode(flow, mode, id)
 	warnings := nodered.ValidateFlowSemantics(flow)
 	resp := struct {
 		OK       bool                  `json:"ok"`

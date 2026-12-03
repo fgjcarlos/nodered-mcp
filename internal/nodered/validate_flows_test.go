@@ -5,6 +5,23 @@ import (
 	"testing"
 )
 
+func TestValidateFlowsMode_ZOwnership(t *testing.T) {
+	create := RawFlow(`{"id":"tab1","label":"Home","nodes":[{"id":"n1","type":"inject","z":"flow1","x":100,"y":80,"wires":[]}]}`)
+	update := RawFlow(`{"label":"Home","nodes":[{"id":"n1","type":"inject","z":"tabB","x":100,"y":80,"wires":[]}]}`)
+	if got := countKind(ValidateFlowsMode(create, "create", ""), IssueBadZ); got != 0 {
+		t.Errorf("create mode reported bad_z: %d", got)
+	}
+	if got := countKind(ValidateFlowsMode(update, "update", "tabA"), IssueBadZ); got != 1 {
+		t.Errorf("update mode with tabA got %d bad_z issues, want 1", got)
+	}
+	if got := countKind(ValidateFlows(create), IssueBadZ); got != 1 {
+		t.Errorf("default create-shaped verdict changed: got %d bad_z, want 1", got)
+	}
+	if got := countKind(ValidateFlows(update), IssueBadZ); got != 0 {
+		t.Errorf("default id-less verdict changed: got %d bad_z, want 0", got)
+	}
+}
+
 // Regression tests for issue #336: ValidateFlows rebuilt one document per
 // tab out of a flat array and validated each in isolation, so an entry
 // outside every tab, an id shared across tabs and a node without a type

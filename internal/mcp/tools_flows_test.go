@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,106 @@ func serverWithMock(t *testing.T, h http.HandlerFunc) (*Server, *httptest.Server
 		t.Fatalf("NewClient: %v", err)
 	}
 	return New(c, Options{Version: "test"}), srv
+}
+
+func TestValidateFlowSchema_ModeEnum(t *testing.T) {
+	s := newTestServer(t, true)
+	for _, tool := range s.tools {
+		if tool.Name != "validate_flow" {
+			continue
+		}
+		mode, ok := tool.InputSchema.Properties["mode"]
+		if !ok || !strings.Contains(fmt.Sprint(mode), "create") || !strings.Contains(fmt.Sprint(mode), "update") {
+			t.Fatalf("validate_flow mode schema must enumerate create/update, got %+v", mode)
+		}
+		if _, ok := tool.InputSchema.Properties["id"]; !ok {
+			t.Fatal("validate_flow schema missing id")
+		}
+		return
+	}
+	t.Fatal("validate_flow tool missing")
+}
+
+func TestIssue478_ValidatorAgreesWithFlowWrites(t *testing.T) {
+	const createDoc = `{"id":"tab1","label":"Home","nodes":[{"id":"n1","type":"inject","z":"flow1","x":100,"y":80,"wires":[]}]}`
+	const updateDoc = `{"label":"Home","nodes":[{"id":"n1","type":"inject","z":"tabB","x":100,"y":80,"wires":[]}]}`
+	var posted bool
+	s, _ := serverWithMock(t, func(w http.ResponseWriter, r *http.Request) {
+		if serveTestPalette(w, r) {
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/flows":
+			_, _ = w.Write([]byte(`[{"id":"tabA","type":"tab","label":"Home"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/flow":
+			posted = true
+			_, _ = io.Copy(io.Discard, r.Body)
+			_, _ = w.Write([]byte(`{"id":"tab1","label":"Home","nodes":[]}`))
+		default:
+			t.Errorf("unexpected write request: %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	validated, err := call(t, s.handleValidateFlow, map[string]any{"flow": createDoc, "mode": "create"})
+	if err != nil || validated == nil || validated.IsError || strings.Contains(toolText(validated), `"kind": "bad_z"`) {
+		t.Fatalf("create validation disagreed with expected acceptance: err=%v result=%+v", err, validated)
+	}
+	created, err := call(t, s.handleCreateFlow, map[string]any{"flow": createDoc})
+	if err != nil || created == nil || created.IsError || !posted {
+		t.Fatalf("create_flow did not deploy payload: err=%v result=%+v posted=%v", err, created, posted)
+	}
+
+	validated, err = call(t, s.handleValidateFlow, map[string]any{"flow": updateDoc, "mode": "update", "id": "tabA"})
+	if err != nil || validated == nil || validated.IsError || !strings.Contains(toolText(validated), `"kind": "bad_z"`) {
+		t.Fatalf("update validation did not report bad_z: err=%v result=%+v", err, validated)
+	}
+	updated, err := call(t, s.handleUpdateFlow, map[string]any{"flow": updateDoc, "id": "tabA"})
+	if err != nil || updated == nil || !updated.IsError {
+		t.Fatalf("update_flow did not refuse payload: err=%v result=%+v", err, updated)
+	}
+}
+
+func TestHandleValidateFlow_Mode(t *testing.T) {
+	s := newTestServer(t, true)
+	for _, tc := range []struct {
+		name, mode, id, flow, wantKind string
+	}{
+		{"create", "create", "", `{"id":"tab1","label":"Home","nodes":[{"id":"n1","type":"inject","z":"flow1","x":100,"y":80,"wires":[]}]}`, ""},
+		{"update", "update", "tabA", `{"label":"Home","nodes":[{"id":"n1","type":"inject","z":"tabB","x":100,"y":80,"wires":[]}]}`, "bad_z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{"flow": tc.flow, "mode": tc.mode}
+			if tc.id != "" {
+				args["id"] = tc.id
+			}
+			res, err := call(t, s.handleValidateFlow, args)
+			if err != nil || res == nil || res.IsError {
+				t.Fatalf("err=%v res=%v", err, res)
+			}
+			got := toolText(res)
+			if tc.wantKind == "" && strings.Contains(got, `"kind": "bad_z"`) {
+				t.Fatalf("unexpected bad_z: %s", got)
+			}
+			if tc.wantKind != "" && !strings.Contains(got, `"kind": "bad_z"`) {
+				t.Fatalf("expected bad_z: %s", got)
+			}
+		})
+	}
+	res, _ := call(t, s.handleValidateFlow, map[string]any{"mode": "update", "flow": `{"label":"Home","nodes":[{"id":"n1","type":"inject","z":"tabB","x":100,"y":80,"wires":[]}]}`})
+	if res == nil || !res.IsError || !strings.Contains(toolText(res), "id") {
+		t.Fatalf("expected refusal naming missing id: %+v", res)
+	}
+	// A tab id without mode=update would be silently ignored, which is the
+	// false negative of issue #478 one misspelled argument away.
+	res, _ = call(t, s.handleValidateFlow, map[string]any{"id": "tabA", "flow": `{"label":"Home","nodes":[{"id":"n1","type":"inject","z":"tabB","x":100,"y":80,"wires":[]}]}`})
+	if res == nil || !res.IsError || !strings.Contains(toolText(res), "mode") {
+		t.Fatalf("expected refusal for id without mode=update: %+v", res)
+	}
+	flat := `[ {"id":"tabA","type":"tab"}, {"id":"n1","type":"inject","z":"tabA","x":100,"y":80,"wires":[]} ]`
+	res, _ = call(t, s.handleValidateFlow, map[string]any{"mode": "create", "flow": flat})
+	if res == nil || res.IsError || !strings.Contains(toolText(res), "ok") {
+		t.Fatalf("flat array changed by mode: %+v", res)
+	}
 }
 
 func TestIssue455_GranularEditErrors(t *testing.T) {
