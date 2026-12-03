@@ -55,8 +55,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   deployment. So does a `wires` value that is not an array of arrays, on
   every one of those paths. The runtime indexes an instance's wires by the
   definition's outputs, so such a port never fired. `set_flows`,
-  `update_flow` and `restore_backup` take a whole configuration and do not
-  apply this rule yet.
+  `update_flow` and `restore_backup` apply the same rule too (#477): it
+  lives in the whole-configuration validation those paths share, which
+  resolves the instance's definition from the same flat array it already
+  walks, refuses with the same message before anything is written, and
+  leaves the count unknown — for the existing missing-subflow refusal to
+  report — when the configuration carries the instance without its
+  definition.
 - Subflow instances no longer outlive their outputs (#451). `instantiate_subflow`
   refuses `wires` with more ports than the definition has outputs, and no
   longer tells you to wire up an instance that came with its wires.

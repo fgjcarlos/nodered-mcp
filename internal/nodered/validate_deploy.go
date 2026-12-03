@@ -42,7 +42,14 @@ import (
 //     wrong node;
 //   - an instance of a subflow whose definition is not in the
 //     configuration is a missing node type, and a runtime with a missing
-//     node type refuses to start the flows at all.
+//     node type refuses to start the flows at all;
+//   - an instance wired on more ports than its definition has outputs
+//     (issue #477). The runtime indexes an instance's wires by the
+//     definition's outputs, so a port past them can never fire. The
+//     definition is resolved from the same flat array, so a
+//     configuration that carries both is judged without a second read;
+//     a configuration that carries the instance alone leaves the count
+//     unknown, and the missing-subflow rule above is what refuses it.
 //
 // Two topologies are deliberately NOT treated as errors, because the
 // runtime owns them and they are legitimate:
@@ -53,7 +60,9 @@ import (
 //     link in may point at a link out in another tab: that is what a
 //     link is for.
 //   - subflow instances. An instance is an ordinary node of its tab, and
-//     its wires are checked against that tab like any other node's.
+//     its wires are checked against that tab like any other node's — and,
+//     when the configuration carries its definition, against the
+//     definition's outputs, as above.
 //
 // The reference scan for subflow instances follows the runtime's own
 // comparison: /^subflow:(.+)$/ applied to the type after the JavaScript
@@ -84,6 +93,10 @@ const (
 	// the configuration, so a truthy value that is not an array stops the
 	// deploy with a TypeError.
 	IssueInvalidLinks FlowIssueKind = "invalid_links"
+	// IssueInstancePort is a subflow instance wired on more ports than its
+	// definition has outputs. The runtime indexes an instance's wires by
+	// the definition's outputs, so a port past them can never fire.
+	IssueInstancePort FlowIssueKind = "instance_port"
 )
 
 // ConfigValidationError reports the structural issues that stopped a
@@ -182,9 +195,10 @@ func validateEffectiveConfig(items []json.RawMessage) error {
 // entries of that tab are the caller's, and the rest of the
 // configuration is the runtime's.
 //
-// The rule is the one that needs the whole configuration to judge: an
-// instance of a subflow whose definition is not there. The runtime would
-// install a node type it cannot resolve and leave the flows stopped. The
+// The rules are the ones that need the whole configuration to judge: an
+// instance of a subflow whose definition is not there — the runtime would
+// install a node type it cannot resolve and leave the flows stopped — and
+// an instance wired past that definition's outputs (issue #477). The
 // other whole-configuration rules are not applied here: an id that is
 // already used is caught by the pre-existing owner check of the write
 // path, and a problem in another tab is not the caller's to answer for.
@@ -198,8 +212,11 @@ func validateTabEntries(items []json.RawMessage, tabID string) error {
 		if entry.Type == "link in" || entry.Type == "link out" {
 			issues = append(issues, ix.linksShapeIssue(entry)...)
 		}
-		if id, ok := subflowInstanceType(entry.TypeJS); ok && !ix.subflows[id] {
-			issues = append(issues, missingSubflowIssue(entry, id))
+		if id, ok := subflowInstanceType(entry.TypeJS); ok {
+			if _, known := ix.subflowOutputs[id]; !known {
+				issues = append(issues, missingSubflowIssue(entry, id))
+			}
+			issues = append(issues, ix.instancePortIssue(entry)...)
 		}
 	}
 	if len(issues) == 0 {
@@ -272,18 +289,21 @@ type ownerRef struct {
 // keeps the validation linear in the size of the configuration: a
 // configuration of ten thousand entries used to cost seconds.
 type configIndex struct {
-	raws     []json.RawMessage
-	entries  []configEntry
-	owners   []ownerRef
-	subflows map[string]bool
-	members  map[string][]int
+	raws    []json.RawMessage
+	entries []configEntry
+	owners  []ownerRef
+	// subflowOutputs is the output count of every subflow definition in the
+	// configuration, keyed by its id. Presence is what makes an instance's
+	// definition known: an id that is absent leaves the count unknown.
+	subflowOutputs map[string]int
+	members        map[string][]int
 }
 
 // newConfigIndex reads a configuration once.
 func newConfigIndex(items []json.RawMessage) *configIndex {
 	ix := &configIndex{
-		subflows: map[string]bool{},
-		members:  map[string][]int{},
+		subflowOutputs: map[string]int{},
+		members:        map[string][]int{},
 	}
 	for i, item := range items {
 		entry := decodeConfigEntry(item, i)
@@ -299,7 +319,7 @@ func newConfigIndex(items []json.RawMessage) *configIndex {
 				ix.owners = append(ix.owners, ownerRef{id: entry.ID, kind: entry.Type})
 			}
 			if entry.Type == "subflow" {
-				ix.subflows[entry.ID] = true
+				ix.subflowOutputs[entry.ID] = subflowOutputCount(item)
 			}
 			continue
 		}
@@ -328,6 +348,7 @@ func (ix *configIndex) issues() []FlowIssue {
 	issues = append(issues, ix.ownerRuleIssues()...)
 	issues = append(issues, ix.orphanNodeIssues()...)
 	issues = append(issues, ix.missingSubflowIssues()...)
+	issues = append(issues, ix.instancePortIssues()...)
 	issues = append(issues, ix.linksShapeIssues()...)
 	return issues
 }
@@ -549,12 +570,50 @@ func (ix *configIndex) missingSubflowIssues() []FlowIssue {
 	var issues []FlowIssue
 	for _, entry := range ix.entries {
 		id, ok := subflowInstanceType(entry.TypeJS)
-		if !ok || ix.subflows[id] {
+		if !ok {
+			continue
+		}
+		if _, known := ix.subflowOutputs[id]; known {
 			continue
 		}
 		issues = append(issues, missingSubflowIssue(entry, id))
 	}
 	return issues
+}
+
+// instancePortIssues reports the instances wired past the outputs of their
+// definition (issue #477). The definition is resolved from the flat array
+// this index was built from, so a configuration that carries both is judged
+// without a second read.
+func (ix *configIndex) instancePortIssues() []FlowIssue {
+	var issues []FlowIssue
+	for _, entry := range ix.entries {
+		issues = append(issues, ix.instancePortIssue(entry)...)
+	}
+	return issues
+}
+
+// instancePortIssue applies the instance-port rule to one entry.
+//
+// An instance whose definition the configuration does not carry has an
+// unknown output count, and an unknown count is not a refusal: the
+// missing-subflow rule is what refuses such a configuration. A malformed
+// wires value is the wire rules' to report here.
+func (ix *configIndex) instancePortIssue(entry configEntry) []FlowIssue {
+	inst, err := readInstanceWires(ix.raw(entry.Index))
+	if err != nil || !inst.present {
+		return nil
+	}
+	outputs, known := ix.subflowOutputs[inst.id]
+	if !known || inst.ports <= outputs {
+		return nil
+	}
+	return []FlowIssue{{
+		Kind:    IssueInstancePort,
+		NodeID:  entry.ID,
+		Target:  inst.id,
+		Message: instanceWiresError(inst.id, outputs, inst.ports).Error(),
+	}}
 }
 
 // missingSubflowIssue builds the issue for an instance whose definition
