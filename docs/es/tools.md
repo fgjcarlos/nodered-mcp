@@ -94,8 +94,16 @@ un despliegue ni a una copia de seguridad.
 antes de desplegar. El registro exige el nombre exacto. Se aceptan los tipos
 estructurales (`tab`, `group`, `junction`, `subflow`) y las instancias de
 subflujos existentes. Si no se puede leer la paleta, se rechaza la escritura.
-El cliente guarda la paleta en caché y la invalida tras cambios exitosos desde
-MCP; reinicia el servidor si cambias la paleta fuera de MCP.
+El cliente guarda la paleta en caché y la invalida inmediatamente tras
+cambios exitosos desde MCP. Cada entrada de la caché se considera válida
+durante 30 segundos como máximo: pasada esa ventana, la siguiente escritura
+validada vuelve a leer la paleta antes de decidir, de modo que un módulo
+añadido o eliminado fuera de MCP (editor, CLI, npm) se vuelve visible sin
+reiniciar el servidor. La ventana es acotada, no una garantía: un cambio
+hecho hace menos de 30 segundos aún puede evaluarse contra la paleta
+anterior. Si la relectura de la paleta falla, la escritura se rechaza con un
+error que indica el fallo y aclara que no se ha desplegado nada; ejecuta
+`list_nodes` para inspeccionar la paleta y reintenta.
 
 Superficies cubiertas por la lista de bloqueo: `create_flow`, `update_flow`, `add_node`,
 `update_node`, `connect_nodes`, `import_flow`, `set_flows`,

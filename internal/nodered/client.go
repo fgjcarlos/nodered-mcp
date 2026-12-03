@@ -70,6 +70,13 @@ type Client struct {
 	// operator-facing policy.
 	policy               NodePolicy
 	registeredTypesCache registeredTypeCache
+	// registeredTypesTTL bounds how long a palette snapshot is trusted before
+	// it is refetched (see registered_types.go). Tests override it; there is
+	// deliberately no CLI flag or env var for it.
+	registeredTypesTTL time.Duration
+	// now is the clock behind the palette freshness window. It is a field so
+	// tests advance time instead of sleeping; production leaves it at time.Now.
+	now func() time.Time
 }
 
 // Options controls how the client is constructed.
@@ -144,16 +151,18 @@ func NewClient(opts Options) (*Client, error) {
 		bk = defaultBackupKeep
 	}
 	return &Client{
-		baseURL:          opts.BaseURL,
-		httpClient:       httpClient,
-		staticToken:      opts.Token,
-		passwordAuth:     password,
-		backupDir:        opts.BackupDir,
-		backupKeep:       bk,
-		insecure:         opts.Insecure,
-		registryClient:   registryClient,
-		searchBaseURL:    opts.SearchBaseURL,
-		skipVersionProbe: opts.SkipVersionProbe,
+		baseURL:            opts.BaseURL,
+		httpClient:         httpClient,
+		staticToken:        opts.Token,
+		passwordAuth:       password,
+		backupDir:          opts.BackupDir,
+		backupKeep:         bk,
+		insecure:           opts.Insecure,
+		registryClient:     registryClient,
+		searchBaseURL:      opts.SearchBaseURL,
+		skipVersionProbe:   opts.SkipVersionProbe,
+		registeredTypesTTL: defaultRegisteredTypesTTL,
+		now:                time.Now,
 	}, nil
 }
 

@@ -83,8 +83,14 @@ their refusal follows a read of the tab and never a deployment or a backup.
 deploying. Registration uses exact type names. Built-in structural types
 (`tab`, `group`, `junction`, `subflow`) and instances of existing subflows are
 accepted. If the palette cannot be read, the write is refused. The client
-caches the palette and invalidates it after successful MCP palette changes;
-restart the server after changing the palette outside MCP.
+caches the palette and invalidates it immediately after successful MCP palette
+changes. A cache entry is trusted for at most 30 seconds: after that window the
+next validated write refetches the palette first, so a module added or removed
+outside MCP (editor, CLI, npm) becomes visible without restarting the server.
+The window is bounded, not a guarantee — a change made less than 30 seconds ago
+may still be judged against the previous palette. If the refresh fails, the
+write is refused with an error that names the failure and says nothing was
+deployed; run `list_nodes` to inspect the palette, then retry.
 
 Denylist-covered surfaces: `create_flow`, `update_flow`, `add_node`,
 `update_node`, `connect_nodes`, `import_flow`, `set_flows`,
