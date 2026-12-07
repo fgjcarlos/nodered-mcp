@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20261124180248-00ef7861e082
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/joho/godotenv v1.5.1
 	github.com/mark3labs/mcp-go v0.58.0
 	golang.org/x/time v0.16.0
