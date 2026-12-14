@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- The module now requires Go 1.26.12 (#497). The standard library of Go
+  1.26.11 carries three callable `net/http` vulnerabilities
+  (GO-2026-7052, GO-2026-7051, GO-2026-7049), all fixed in 1.26.12, so
+  `govulncheck` failed on `main` and on every open branch. The `Dockerfile`
+  builds from `golang:1.26.12-alpine` as well, so the image and the release
+  snapshots ship the same patched standard library the scan checks.
 - `validate_flow` accepts optional `mode="create" | "update"` context (#478). Create mode ignores provisional node `z` ownership for tab documents; update mode checks against the supplied `id` or the document's top-level id. Flat arrays and calls without a mode retain their existing behavior.
 - `inject_node` takes the message it fires as `msg` (#459). Every field of
   `msg` becomes a field of the message downstream, so a call can set `topic`,
