@@ -291,7 +291,9 @@ func checkCheck(jsonOut bool) checkResult {
 // detectChannel decides how the binary was installed. Order matters: a
 // `package.json` neighbour wins over the docker check, so a developer
 // running the binary inside a node-style install but with /.dockerenv
-// still gets the npm path.
+// still gets the npm path. The published image ships only the binary in
+// /usr/local/bin with no package.json beside it, so image users still
+// get the docker guidance.
 //
 // detectChannel is a package-level variable (not a function) so tests
 // can swap the implementation. Production callers go through the
@@ -299,12 +301,23 @@ func checkCheck(jsonOut bool) checkResult {
 // a free function.
 var detectChannel = detectChannelImpl
 
+// dockerMarkerPath is the file Docker creates in every container it
+// starts. It is a variable, not a constant, so tests can point it at a
+// temp file or at a path that does not exist: the channel matrix has to
+// hold on a VM and inside a container alike.
+var dockerMarkerPath = "/.dockerenv"
+
+func insideContainer() bool {
+	_, err := os.Stat(dockerMarkerPath)
+	return err == nil
+}
+
 func detectChannelImpl() updateChannel {
-	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return channelDocker
-	}
 	if packageJSONNeighbour() {
 		return channelNPM
+	}
+	if insideContainer() {
+		return channelDocker
 	}
 	return channelBinary
 }
