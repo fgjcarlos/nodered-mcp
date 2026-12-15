@@ -100,6 +100,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `update_flow` keep accepting a configuration that already carries one.
   `GET /nodes` publishes no `inputs` or `outputs`, so third-party node
   types are not judged by these rules.
+- `nodered-mcp update` takes the npm path inside a container when the
+  binary came from npm (#499). `detectChannel` has always checked
+  `/.dockerenv` before looking for a `package.json` neighbour, the
+  reverse of what its own doc comment said, so an npm install running in
+  a container was told to pull an image it was not running. The docker
+  guidance still applies to the published image, which ships only
+  `/usr/local/bin/nodered-mcp` and no `package.json` beside it.
 
 ## [0.10.0] - 2026-11-25
 

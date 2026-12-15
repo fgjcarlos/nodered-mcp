@@ -178,12 +178,91 @@ func TestPackageJSONNeighbour_Missing(t *testing.T) {
 	}
 }
 
+// withDockerMarker points the container probe at a temp file (present)
+// or at a path that cannot exist (absent) for the duration of t. The
+// probe is a seam precisely so the channel matrix is the same on a VM
+// and inside a container.
+func withDockerMarker(t *testing.T, present bool) {
+	t.Helper()
+	orig := dockerMarkerPath
+	if present {
+		marker := filepath.Join(t.TempDir(), "dockerenv")
+		if err := os.WriteFile(marker, nil, 0o644); err != nil {
+			t.Fatalf("write docker marker: %v", err)
+		}
+		dockerMarkerPath = marker
+	} else {
+		dockerMarkerPath = filepath.Join(t.TempDir(), "dockerenv-absent")
+	}
+	t.Cleanup(func() { dockerMarkerPath = orig })
+}
+
+// withChannelSeams controls both environment probes detectChannelImpl
+// reads: osExecutable decides whether a package.json neighbour exists,
+// and the docker marker decides whether the host looks like a container.
+func withChannelSeams(t *testing.T, execPath string, markerPresent bool) {
+	t.Helper()
+	origExecutable := osExecutable
+	osExecutable = func() (string, error) { return execPath, nil }
+	t.Cleanup(func() { osExecutable = origExecutable })
+	withDockerMarker(t, markerPresent)
+}
+
+// writePackageJSON creates a package.json named name next to a fake
+// binary and returns the binary path callers hand to withChannelSeams.
+func writePackageJSON(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	body := `{"name":"` + name + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(body), 0o644); err != nil {
+		t.Fatalf("write package.json: %v", err)
+	}
+	return filepath.Join(dir, "nodered-mcp")
+}
+
+// TestDetectChannel_DockerSkipped pins the precedence half the docker
+// marker used to defeat: with an npm neighbour on disk the docker check
+// must not win, so `update` still takes the npm path inside a container.
+// The marker path is injected, so this asserts the same thing on a VM
+// and inside a container — the old version skipped exactly where the
+// rule mattered and asserted nothing anywhere else.
 func TestDetectChannel_DockerSkipped(t *testing.T) {
-	// /.dockerenv is the canonical Docker marker. We can't create it
-	// (root-only mount), but if it is present we are already inside a
-	// container — skip the negative case.
-	if detectChannel() == channelDocker {
-		t.Skip("running inside a container")
+	withChannelSeams(t, writePackageJSON(t, "@fgjcarlos/nodered-mcp"), true)
+
+	if got := detectChannelImpl(); got != channelNPM {
+		t.Errorf("detectChannelImpl() = %v, want npm: a package.json neighbour wins over the docker check", got)
+	}
+}
+
+// TestDetectChannelImpl_Precedence is the full matrix for the
+// documented order: npm neighbour, then container, then binary.
+func TestDetectChannelImpl_Precedence(t *testing.T) {
+	cases := []struct {
+		name     string
+		pkgName  string // "" means no package.json neighbour
+		inDocker bool
+		want     updateChannel
+	}{
+		{"npm neighbour inside a container", "@fgjcarlos/nodered-mcp", true, channelNPM},
+		{"platform package neighbour inside a container", "@fgjcarlos/nodered-mcp-linux-x64", true, channelNPM},
+		{"npm neighbour on a host", "@fgjcarlos/nodered-mcp", false, channelNPM},
+		{"container without an npm neighbour", "", true, channelDocker},
+		{"image layout: container, foreign package.json", "some-other-package", true, channelDocker},
+		{"host without an npm neighbour", "", false, channelBinary},
+		{"host with a foreign package.json", "some-other-package", false, channelBinary},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			execPath := filepath.Join(t.TempDir(), "nodered-mcp")
+			if tc.pkgName != "" {
+				execPath = writePackageJSON(t, tc.pkgName)
+			}
+			withChannelSeams(t, execPath, tc.inDocker)
+
+			if got := detectChannelImpl(); got != tc.want {
+				t.Errorf("detectChannelImpl() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -259,6 +338,11 @@ func withUpdateStubs(t *testing.T, execPath string, latest string, fake execer) 
 	origVersion := version
 	version = "0.5.8"
 	t.Cleanup(func() { version = origVersion })
+
+	// The container probe is host state, not test input: stub it absent
+	// so these tests assert the npm path rather than the machine they
+	// happen to run on. Tests that need a container stub it present.
+	withDockerMarker(t, false)
 }
 
 func TestRunUpdate_NPMChannel_HappyPath(t *testing.T) {
@@ -446,6 +530,56 @@ func TestRunUpdate_BinaryChannel(t *testing.T) {
 		if strings.Contains(out, banned) {
 			t.Errorf("binary channel hint must not reference %q; got:\n%s", banned, out)
 		}
+	}
+}
+
+// TestRunUpdate_NPMChannel_InsideContainer proves the end-to-end path
+// that the docker short-circuit used to break: an npm install running
+// inside a container updates over npm instead of being told to pull an
+// image it is not running. The real detectChannelImpl is exercised;
+// only its two environment probes are stubbed.
+func TestRunUpdate_NPMChannel_InsideContainer(t *testing.T) {
+	execPath := writePackageJSON(t, "@fgjcarlos/nodered-mcp")
+	fake := &fakeExecer{}
+	withUpdateStubs(t, execPath, "9.9.9", fake)
+	withDockerMarker(t, true)
+
+	var out string
+	out = captureStderr(t, func() {
+		if err := runUpdate([]string{"--yes"}); err != nil {
+			t.Fatalf("runUpdate: %v", err)
+		}
+	})
+
+	if !fake.called {
+		t.Fatal("expected npm install inside a container when the binary came from npm")
+	}
+	if strings.Contains(out, "Cannot update from inside a running container.") {
+		t.Errorf("npm channel must not print the container hint; got:\n%s", out)
+	}
+}
+
+// TestRunUpdate_DockerChannel_NoNPMNeighbour pins the other side of the
+// precedence rule: the published image ships only /usr/local/bin and no
+// package.json neighbour, so image users still get the pull-the-image
+// hint. Without this guard a flipped order could hijack the image path.
+func TestRunUpdate_DockerChannel_NoNPMNeighbour(t *testing.T) {
+	execPath := filepath.Join(t.TempDir(), "nodered-mcp")
+	fake := &fakeExecer{}
+	withUpdateStubs(t, execPath, "9.9.9", fake)
+	withDockerMarker(t, true)
+
+	out := captureStderr(t, func() {
+		if err := runUpdate(nil); err != nil {
+			t.Fatalf("runUpdate: %v", err)
+		}
+	})
+
+	if !strings.Contains(out, "Cannot update from inside a running container.") {
+		t.Errorf("expected the container hint when no npm neighbour exists; got:\n%s", out)
+	}
+	if fake.called {
+		t.Error("must not run npm inside a container that has no npm install")
 	}
 }
 
