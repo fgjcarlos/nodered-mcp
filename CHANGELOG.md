@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- `nodered-mcp init` detects a server already registered in Claude Code at
+  user scope. It used to print a `claude mcp add` command that fails with
+  "already exists". When the entry matches the answers, it says so, asks for a
+  restart and exits 0, also with `--write`. When it differs, it lists the
+  changes and prints the remove and add commands, keeping the current backup
+  directory (#502).
+- When `init --write` cannot edit a client's config, the message now names the
+  step that is left. It still exits with an error.
+
 ## [0.11.0] - 2026-12-16
 
 ### Security

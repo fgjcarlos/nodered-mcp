@@ -192,6 +192,13 @@ to the directory you happened to run the command in — it then fails
 to appear in every other project, with no error to explain why. Check
 the result with `claude mcp list`.
 
+If the server is already registered, `claude mcp add` fails with "already
+exists". After an update you do not need to add it again: restart Claude
+Code. `nodered-mcp init` checks this for you. It says when there is nothing to
+change (and exits successfully, also with `--write`), or lists the differences
+and prints the `claude mcp remove` and `claude mcp add` commands that replace
+the entry.
+
 ## Cursor
 
 `.cursor/mcp.json` in your workspace, or `~/.cursor/mcp.json`

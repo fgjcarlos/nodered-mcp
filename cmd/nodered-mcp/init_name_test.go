@@ -11,6 +11,8 @@ import (
 func TestRunInit_NameFormats(t *testing.T) {
 	const name = "plant_1-west"
 	const url = "http://localhost:1881"
+	// Keep the developer's own Claude Code entries out of the result.
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	oldDetect := detectClients
 	t.Cleanup(func() { detectClients = oldDetect })
 	for _, c := range knownClients() {

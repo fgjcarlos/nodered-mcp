@@ -38,7 +38,7 @@ func TestRunInit_UnknownFlag(t *testing.T) {
 // TestWriteClientConfig_NonWritableTarget covers the branch where
 // the chosen client has no writable file (claude-code, vscode).
 // writeClientConfig should render the snippet to stdout, print the
-// "paste/run the above" hint, and return an error because no
+// "One step left" hint, and return an error because no
 // configuration was applied.
 func TestWriteClientConfig_NonWritableTarget(t *testing.T) {
 	// Capture stdout to assert the snippet is printed.
