@@ -78,7 +78,8 @@ Opciones útiles:
 | `--name <server>` | Usa otro nombre para la entrada (por defecto `nodered`). Útil con varias instancias de Node-RED. |
 
 Sin `--write`, `init` solo imprime la configuración. Para Claude Code imprime
-un comando `claude mcp add …` para que lo ejecutes. Los detalles de cada
+un comando `claude mcp add …` para que lo ejecutes, o te avisa de que el
+servidor ya está configurado. Los detalles de cada
 cliente, incluida la configuración manual, están en
 [`clients.md`](clients.md).
 

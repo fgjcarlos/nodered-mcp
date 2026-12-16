@@ -166,7 +166,7 @@ func runInit(args []string) error {
 
 	bin := executablePath()
 	in := bufio.NewScanner(os.Stdin)
-	url := ask(in, "Node-RED URL", "http://localhost:1880")
+	url := ask(in, "Node-RED URL", defaultNodeRedURL)
 	token := ask(in, "Node-RED token (optional, Enter to skip)", "")
 	backupDir := ask(in, "Backup directory", "backups")
 	if *name != defaultServerName && backupDir == "backups" {
@@ -175,6 +175,12 @@ func runInit(args []string) error {
 
 	target := chooseClient(in, clients)
 	env := buildEnv(url, token, backupDir)
+
+	if target.key == "claude-code" {
+		if entry, ok := findClaudeCodeEntry(claudeCodeConfigPath(), *name); ok {
+			return reportExistingClaudeCode(entry, *name, bin, env, *write)
+		}
+	}
 
 	switch {
 	case *dryRun:
@@ -290,8 +296,12 @@ func writeClientConfig(c mcpClient, name, bin string, env map[string]string, con
 		if _, ok := env["NODERED_TOKEN"]; ok {
 			printTokenOmittedNote()
 		}
-		fmt.Fprintf(os.Stderr, "\n(--write isn't supported for %s — paste/run the above)\n", c.name)
-		return fmt.Errorf("--write is not supported for %s: configuration was not applied", c.name)
+		step := "paste the snippet above into its config"
+		if c.key == "claude-code" {
+			step = "run the command above"
+		}
+		fmt.Fprintf(os.Stderr, "\nOne step left: %s, then restart %s.\n", step, c.name)
+		return fmt.Errorf("configuration was not applied: --write cannot edit the %s config", c.name)
 	}
 	if err := mergeServerIntoFile(path, rootKey, name, bin, env, confirmOverwrite); err != nil {
 		return err
