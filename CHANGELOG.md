@@ -6,8 +6,46 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+### Security
+
+- Admin requests exchange `NODERED_USERNAME`/`NODERED_PASSWORD` for a
+  Node-RED `/auth/token` bearer token and renew it when it expires or a
+  request answers 401 (#446), instead of sending the password on every
+  call. Credentials are no longer forwarded on a cross-origin redirect or
+  an HTTPS-to-HTTP downgrade.
+- `enable_flow` and `disable_flow` reject path-like tab ids with the same
+  validation `get_flow` and `delete_flow` already apply (#439).
+- The write tools (`add_node`, `update_node`, `create_flow`, `update_flow`,
+  `import_flow`, `set_flows`) refuse node types the palette does not
+  register before deploying (#445). Denylist matching normalizes case and
+  surrounding whitespace, so a denylisted type written differently is
+  refused too.
+
 ### Changed
 
+- **Breaking:** the context tools were redesigned (#457). `get_context`
+  returns a JSON array of `{key, value, store}` records instead of a
+  double-encoded, key-dependent shape. `set_context` writes through a
+  temporary helper on a real tab (global scope) or a temporary pair in an
+  enabled tab (flow scope) instead of a persistent helper flow. Keys that
+  contain `.` or `[` are refused unless `path: true` asks for them to be
+  read as property paths.
+- **Breaking:** `inject_node`'s deprecated `payload` now sets
+  `msg.payload` only (#459, below); a payload object no longer replaces
+  the whole message.
+- The palette cache (`GET /nodes`) is trusted for 30 seconds (#465). When
+  a refresh fails, the write that needed it is refused with "nothing was
+  deployed" instead of validating against a stale palette.
+- `init --all --dry-run` prints the manual snippet for clients without a
+  writable configuration (Claude Code, Pi) and exits 0 (#442), instead of
+  failing the whole dry run.
+- `install_node` explains a 404 from Node-RED as a module it could not
+  find and points to `search_nodes` (#440).
+- The documentation gained a plain-language guide, a glossary, a contents
+  page and a Spanish translation under `docs/es/` (#444), and explains why
+  Function nodes reject dynamic `import()` and what to use instead (#441).
 - The module now requires Go 1.26.12 (#497). The standard library of Go
   1.26.11 carries three callable `net/http` vulnerabilities
   (GO-2026-7052, GO-2026-7051, GO-2026-7049), all fixed in 1.26.12, so
@@ -33,6 +71,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- A 401 or 403 from Node-RED is reported as missing authentication
+  (#447), naming `NODERED_USERNAME`/`NODERED_PASSWORD` or `NODERED_TOKEN`,
+  instead of "version not detected" or a raw response body.
+- Backups taken during one session survive pruning (#458): the first
+  pre-mutation snapshot is kept even with `NODERED_BACKUP_KEEP=1`, backup
+  names are created exclusively, and backup errors and logs no longer
+  print local paths.
+- Global config nodes no longer carry the runtime's `_users` metadata into
+  writes, and `diff_flows` ignores it (#456).
+- Granular edit errors are clearer (#455): `add_node` names the tab that
+  already owns a duplicate id, and `update_node` points to delete plus add
+  when an edit cannot be applied in place.
 - `import_flow` no longer states that deleting the imported copy always
   unregisters the original `http in` route; it explains that Node-RED drops
   the handler entries registered for a path when a node serving it closes, so
@@ -1058,7 +1108,8 @@ Dependabot, pinned action SHAs, CODEOWNERS, and issue templates.
   now validates bearer tokens issued by an external Identity
   Provider when `MCP_OAUTH_ISSUER` is set.
 
-[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.7.2...v0.8.0
