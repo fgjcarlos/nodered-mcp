@@ -420,8 +420,10 @@ runtime impossible to repair.
 
 `create_subflow` and `update_subflow` share the guard the tab write
 path has always applied: a wire inside the definition that names a
-node which is not in it, and a node whose `z` names another tab, are
-refused before the runtime is contacted. A subflow definition is also
+node which is not in it, and a node whose `z` names anything but the
+subflow, are refused before the runtime is contacted. A node without `z`
+gets the subflow id, because the runtime does not assign one to the
+nodes of a subflow. A subflow definition is also
 judged by its ports: the runtime resolves the ports of a subflow
 against the definition's own members, so an `in` port that names a
 node which is not there makes the runtime throw when it starts an

@@ -126,6 +126,78 @@ func prepareSubflowForWrite(raw json.RawMessage) (json.RawMessage, error) {
 	return raw, nil
 }
 
+// ownSubflowMembers returns the definition with every member owned by it.
+//
+// PUT /flow/global stores the members as they arrive: unlike POST /flow, it
+// does not assign "z". A member without one ends up outside the subflow, the
+// runtime throws when an instance starts, and no backup holding the result
+// can be restored (issue #504). A missing z is therefore filled in, and a z
+// that names anything else — a tab, or another member — is refused.
+//
+// Only the member collections that change are re-encoded, so every other
+// field keeps the bytes the caller sent.
+func ownSubflowMembers(def json.RawMessage, id string) (json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(def, &m); err != nil {
+		return nil, fmt.Errorf("subflow is not a JSON object: %w", err)
+	}
+	changed := false
+	for _, key := range []string{"nodes", "configs"} {
+		members, filled, err := ownMembers(m[key], id)
+		if err != nil {
+			return nil, fmt.Errorf("subflow %s: %w", key, err)
+		}
+		if filled {
+			m[key] = members
+			changed = true
+		}
+	}
+	if !changed {
+		return def, nil
+	}
+	return json.Marshal(m)
+}
+
+// ownMembers fills the missing owners of one member collection. It reports
+// false, and returns the collection as it came, when nothing was missing.
+func ownMembers(raw json.RawMessage, id string) (json.RawMessage, bool, error) {
+	if len(raw) == 0 {
+		return raw, false, nil
+	}
+	var members []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return nil, false, fmt.Errorf("decoding members: %w", err)
+	}
+	owner, err := json.Marshal(id)
+	if err != nil {
+		return nil, false, fmt.Errorf("encoding subflow id: %w", err)
+	}
+	filled := false
+	for _, member := range members {
+		z := member["z"]
+		// A JSON null decodes into "", like an absent owner.
+		name, isString := rawString(z)
+		switch {
+		case member == nil || (isString && name == id):
+			continue
+		case len(z) > 0 && (!isString || name != ""):
+			return nil, false, &FlowGuardError{Message: fmt.Sprintf(
+				"node %q has z=%s, but a node of subflow %q must have the subflow id as its z; correct it or leave z out",
+				nodeID(member), z, id)}
+		}
+		member["z"] = owner
+		filled = true
+	}
+	if !filled {
+		return raw, false, nil
+	}
+	out, err := json.Marshal(members)
+	if err != nil {
+		return nil, false, fmt.Errorf("encoding members: %w", err)
+	}
+	return out, true, nil
+}
+
 // ListSubflows returns every subflow definition currently installed
 // in the runtime. The result is opaque JSON per item — call sites
 // that need to inspect fields decode what they need; we keep the
@@ -196,7 +268,7 @@ func (c *Client) CreateSubflow(ctx context.Context, subflow json.RawMessage) (Ra
 	// Issue #334: a subflow definition is a flow document too, so it
 	// shares the guard the tab write path applies. Its inner nodes have
 	// their own wires, and a wire that names a node which is not in the
-	// definition never delivers; a node whose z names another tab is
+	// definition never delivers; a node whose z names another owner is
 	// filed there by the runtime, and the subflow comes out empty.
 	var newID string
 	_ = json.Unmarshal(prepared, &struct {
@@ -205,7 +277,7 @@ func (c *Client) CreateSubflow(ctx context.Context, subflow json.RawMessage) (Ra
 	if err := validateFlowWires(RawFlow(prepared)); err != nil {
 		return nil, err
 	}
-	if err := validateZRefsInFlow(RawFlow(prepared), newID); err != nil {
+	if prepared, err = ownSubflowMembers(prepared, newID); err != nil {
 		return nil, err
 	}
 	if err := validateSubflowPorts(prepared); err != nil {
@@ -279,7 +351,7 @@ func (c *Client) UpdateSubflow(ctx context.Context, id string, subflow json.RawM
 	if err := validateFlowWires(RawFlow(prepared)); err != nil {
 		return err
 	}
-	if err := validateZRefsInFlow(RawFlow(prepared), id); err != nil {
+	if prepared, err = ownSubflowMembers(prepared, id); err != nil {
 		return err
 	}
 	if err := validateSubflowPorts(prepared); err != nil {
