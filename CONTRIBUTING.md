@@ -65,10 +65,30 @@ Use `%v` only for non-error values. Never wrap an `error` with `%v`.
   working C toolchain, which is only dependable on the Linux runner.
   Data races are OS-independent; the matrix above exists for path
   handling, not for concurrency.
+- `internal/e2e` against real Node-RED versions, on Linux only.
 
 If your PR adds a new tool, the tool must be wired through `internal/mcp/tools.go`,
 show up in the catalog in [`docs/tools.md`](./docs/tools.md), and not
 regress the read/write counts already documented there.
+
+### Testing against real Node-RED versions
+
+`go test ./...` uses mocks and needs no Node-RED. `internal/e2e` runs the
+built binary against the Node-RED versions listed in
+`internal/e2e/e2e_test.go`. It needs Docker, and is skipped unless you ask
+for it:
+
+```bash
+E2E_NODERED=1 go test -count=1 -v ./internal/e2e
+```
+
+Add `-run 'TestNodeRed/4.0.9'` to test one version. Each one is a disposable
+container on a random local port, so your own Node-RED is never used. If you
+interrupt the run, remove what is left with
+`docker rm -f $(docker ps -aq --filter label=nodered-mcp-e2e)`.
+
+Run it when you change how the server talks to Node-RED. To test a new
+version, add its image tag and digest to the list.
 
 ### Keeping tool counts accurate
 
