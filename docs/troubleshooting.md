@@ -56,6 +56,12 @@ machine-readable messages between the app and the server). Increase verbosity wi
 **HTTP transport does not connect.** (See [Transports](transports.md).) Confirm `--transport http` is
 set and that the `--http-addr` port is free.
 
+**"Forbidden: invalid Host header" (403).** A reverse proxy forwards the
+public host name to a server that has no token or OAuth. Set
+`MCP_HTTP_TOKEN`, or make the proxy rewrite `Host`. Up to 0.11.1 this also
+happens with a token. See
+[Behind a reverse proxy](transports.md#behind-a-reverse-proxy).
+
 ## Backups
 
 **A write is refused with a backup error.** Backups are fail-closed

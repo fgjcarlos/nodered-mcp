@@ -58,6 +58,11 @@ nivel de detalle con `--log-level debug`.
 Confirma que `--transport http` está definido y que el puerto de
 `--http-addr` está libre.
 
+**«Forbidden: invalid Host header» (403).** Un proxy inverso reenvía el nombre
+público a un servidor que no tiene token ni OAuth. Configura `MCP_HTTP_TOKEN` o
+haz que el proxy reescriba `Host`. Hasta la 0.11.1 también ocurre con token.
+Consulta [Detrás de un proxy inverso](transports.md#detrás-de-un-proxy-inverso).
+
 ## Copias de seguridad
 
 **Se rechaza una escritura con un error de copia de seguridad.** Las copias de
