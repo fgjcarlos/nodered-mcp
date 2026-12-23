@@ -127,7 +127,7 @@ func (c *Client) adminAuthJSON(ctx context.Context, method, path string, origin 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("cannot reach Node-RED %s", path)
+		return nil, &LoginUnreachableError{message: fmt.Sprintf("cannot reach Node-RED %s: %v", path, redactedWrap(err))}
 	}
 	defer resp.Body.Close()
 	// Node-RED 5 returns 403 (invalid_grant) for a rejected password or scope.

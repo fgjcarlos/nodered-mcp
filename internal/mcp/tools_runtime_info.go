@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -51,8 +52,9 @@ type capabilityGuidanceEntry struct {
 // tool returns Node-RED's own report (memory, OS, runtime state);
 // this one answers "what can this MCP actually do here?".
 //
-// The handler is best-effort unless access to /settings is denied.
-// Other probe failures produce an incomplete capability matrix.
+// The handler is best-effort unless access to /settings is denied or
+// Node-RED cannot be reached: a matrix built without a runtime would be
+// made up. Other probe failures leave the affected tools unknown.
 func (s *Server) handleGetRuntimeInfo(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	slog.Debug("tool: get_runtime_info")
 
@@ -65,8 +67,17 @@ func (s *Server) handleGetRuntimeInfo(ctx context.Context, _ mcp.CallToolRequest
 			return mcp.NewToolResultError(nodered.AuthRequiredMessage), nil
 		}
 		slog.Warn("get_runtime_info: /settings probe failed", "error", err)
+		if isUnreachable(err) {
+			return mcp.NewToolResultError(fmt.Sprintf(
+				"Node-RED is unreachable, so no capability was checked: %v. "+
+					"Check that Node-RED is running at %s and that NODERED_URL is correct, then call get_runtime_info again.",
+				err, nodered.RedactURL(s.nrClient.BaseURL()))), nil
+		}
 	}
 	probe := s.runtimeProbe(ctx, raw)
+	if err != nil {
+		probe.SettingsError = probeFailure(err)
+	}
 
 	var info runtimeInfo
 	info.NodeRed.Version = probe.NodeRedVersion.String()
@@ -96,6 +107,27 @@ func (s *Server) handleGetRuntimeInfo(ctx context.Context, _ mcp.CallToolRequest
 	return mcp.NewToolResultText("```json\n" + prettyJSON(mustMarshal(info)) + "\n```"), nil
 }
 
+// isUnreachable reports whether a request failed without an HTTP answer,
+// either on its own connection or on the admin login that precedes it.
+func isUnreachable(err error) bool {
+	var login *nodered.LoginUnreachableError
+	return errors.As(err, &login) || isTransportError(err)
+}
+
+// probeFailure names why a probe gave no usable answer. It never repeats the
+// response body: that can be a whole HTML page, or carry something private.
+func probeFailure(err error) string {
+	var apiErr *nodered.APIError
+	if errors.As(err, &apiErr) {
+		return fmt.Sprintf("HTTP %d", apiErr.StatusCode)
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return "the response is not valid JSON"
+	}
+	return err.Error()
+}
+
 // runtimeProbe runs the I/O probes the matrix needs and packages them
 // into a RuntimeProbe, together with what the /comms tails observed.
 // Each probe uses its own deadline so a slow Node-RED cannot stall the
@@ -109,12 +141,15 @@ func (s *Server) runtimeProbe(ctx context.Context, settings json.RawMessage) Run
 	p.DebugStream = s.debugStreamObservation()
 	p.StatusStream = s.statusStreamObservation()
 
-	// 1. NR version. Use the cached probe — that already handles
-	// its own deadline via the default GET timeout, and we do not
-	// need a second probe here.
-	versionCtx, versionCancel := probeCtx(ctx, runtimeInfoProbeTimeout)
-	defer versionCancel()
-	p.NodeRedVersion = s.nrClient.NodeRedVersion(versionCtx)
+	// 1. NR version, from the same /settings response. The cache is only
+	// the fallback: it remembers a failed probe for a while, so a runtime
+	// that has just come up would still read as undetected (issue #507).
+	p.NodeRedVersion = parseSettingsVersion(settings)
+	if !p.NodeRedVersion.Known {
+		versionCtx, versionCancel := probeCtx(ctx, runtimeInfoProbeTimeout)
+		defer versionCancel()
+		p.NodeRedVersion = s.nrClient.NodeRedVersion(versionCtx)
+	}
 
 	// 2. Runtime-state gate, from the same /settings response shown to the user.
 	p.RuntimeStateEnabled = parseRuntimeStateEnabled(settings)
@@ -122,7 +157,7 @@ func (s *Server) runtimeProbe(ctx context.Context, settings json.RawMessage) Run
 	// 3. /logs mounted? Stock NR < 5.x exposed it; stock 5.x
 	// does not. Use the typed Logs() helper and treat the 404 as
 	// "endpoint_not_mounted".
-	p.RuntimeLogsMounted = probeLogsMounted(s, ctx)
+	p.RuntimeLogsMounted, p.RuntimeLogsError = probeLogsMounted(s, ctx)
 
 	// 4. /diagnostics mounted? Added in NR 3.1; the typed
 	// GetDiagnostics() handles the 404/403 distinction for us.
@@ -131,22 +166,23 @@ func (s *Server) runtimeProbe(ctx context.Context, settings json.RawMessage) Run
 	return p
 }
 
-// probeLogsMounted returns true when GET /logs answers 2xx.
-// Stock NR 5.x returns 404; anything 5xx or transport-level
-// returns false. 4xx other than 404 (rare on this endpoint) is
-// treated as mounted — the runtime considered the request.
-func probeLogsMounted(s *Server, parent context.Context) bool {
+// probeLogsMounted reports whether GET /logs exists. Stock NR 5.x
+// returns 404, the only answer that proves it does not. A 4xx other
+// than 404 (rare on this endpoint) is treated as mounted — the runtime
+// considered the request. A 5xx or a transport failure proves neither,
+// so it is returned as the failure.
+func probeLogsMounted(s *Server, parent context.Context) (mounted bool, failure string) {
 	ctx, cancel := context.WithTimeout(parent, runtimeInfoProbeTimeout)
 	defer cancel()
 	_, err := s.nrClient.GetRuntimeLogs(ctx, 0)
 	if err == nil {
-		return true
+		return true, ""
 	}
 	var apiErr *nodered.APIError
 	if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {
-		return apiErr.StatusCode != http.StatusNotFound
+		return apiErr.StatusCode != http.StatusNotFound, ""
 	}
-	return false
+	return false, probeFailure(err)
 }
 
 // probeDiagnosticsMounted returns true when GET /diagnostics is
@@ -178,6 +214,18 @@ func extractRuntimeInfoSubdoc(raw json.RawMessage, key string) json.RawMessage {
 		return v
 	}
 	return nil
+}
+
+// parseSettingsVersion reads the version out of /settings. A missing or
+// unparseable one is the zero Version (Known == false).
+func parseSettingsVersion(raw json.RawMessage) nodered.Version {
+	var doc struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nodered.Version{}
+	}
+	return nodered.ParseVersion(doc.Version)
 }
 
 // parseRuntimeStateEnabled returns true when settings.runtimeState

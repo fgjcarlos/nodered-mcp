@@ -10,6 +10,14 @@ type TransportError struct {
 func (e *TransportError) Error() string { return e.Err.Error() }
 func (e *TransportError) Unwrap() error { return e.Err }
 
+// LoginUnreachableError reports that the admin login could not reach
+// Node-RED, so the request behind it was never sent. It is deliberately not
+// a TransportError and does not unwrap to the network error: for a write
+// those mean "the outcome is indeterminate", and here nothing happened.
+type LoginUnreachableError struct{ message string }
+
+func (e *LoginUnreachableError) Error() string { return e.message }
+
 // FlowConflictError reports that another client kept changing the flow under
 // a single-flow write, so the write was not redeployed over it (issue #453).
 //

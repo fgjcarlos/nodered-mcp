@@ -647,9 +647,11 @@ Conviene conocer dos propiedades:
   una operación posterior sujeta a versión vuelve a sondear.
 
 Cuando no se puede detectar la versión, `get_runtime_info` informa de la
-capacidad como `unknown`. Si Node-RED deniega el acceso a `/settings` con `401`
-o `403`, la herramienta devuelve en su lugar un error que indica qué
-credenciales configurar (consulta [Solución de problemas](troubleshooting.md)).
+capacidad como `unknown`. En dos casos la herramienta devuelve en su lugar un
+error (consulta [Solución de problemas](troubleshooting.md)): si Node-RED
+deniega el acceso a `/settings` con `401` o `403`, el error indica qué
+credenciales configurar, y si no se puede alcanzar Node-RED, da la URL y el
+motivo.
 Las llamadas que comprueban la versión **no** se
 rechazan solo por ese motivo. Su mensaje de éxito lleva el sufijo "Node-RED
 version was not detected; this call was not verified against the minimum
@@ -675,7 +677,7 @@ herramienta frente al runtime al que está conectado este MCP;
         "remedy": "Upgrade Node-RED to at least 5.0.0"
       },
       "set_flows_state": {
-        "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false, absent, or /settings was unreadable",
+        "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false or absent",
         "remedy": "Set settings.runtimeState.enabled to true in settings.js (or via the runtime settings UI) and restart Node-RED"
       }
     }
@@ -687,8 +689,11 @@ Las entradas `ok` **no** tienen entrada de guía: la ausencia es la señal de qu
 la herramienta funciona, así que un cliente solo tiene que leer el mapa cuando
 algo está degradado.
 
-`unknown` es un estado real, no un eufemismo: significa que no se pudo detectar
-la versión de Node-RED, así que la capacidad está genuinamente indeterminada.
+`unknown` es un estado real, no un eufemismo: la sonda que decidiría la
+capacidad no dio una respuesta utilizable, así que está genuinamente
+indeterminada. Para la mayoría de las herramientas es la versión de Node-RED;
+para `set_flows_state` es una lectura fallida de `/settings`, y para
+`get_runtime_logs` un `GET /logs` fallido.
 Lleva una razón y deliberadamente **ningún** remedio, porque no hay ninguna
 solución conocida que recomendar. Una herramienta de `/comms` que todavía no se
 ha observado informa `stream_unknown` en su lugar, para que cada estado
@@ -702,8 +707,8 @@ consejos distintos.
 
 Algunos estados tienen más de una causa posible y las sondas no pueden
 distinguirlas, así que la razón expone la observación en lugar de un veredicto.
-`setting_disabled` cubre por igual una compuerta cerrada por el operador, una
-clave de ajuste ausente y un `/settings` ilegible.
+`setting_disabled` cubre por igual una compuerta cerrada por el operador y una
+clave de ajuste ausente.
 
 Las dos herramientas que leen el WebSocket `/comms` (`get_node_status` y
 `get_debug_messages`) se clasifican a partir de **dos** cosas: la activación

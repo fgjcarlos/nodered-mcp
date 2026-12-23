@@ -43,7 +43,7 @@ func TestNodeRedAuthRequired(t *testing.T) {
 // for ordinary probe failures, the handler must return a JSON
 // block the operator can read.
 func TestHandleGetRuntimeInfo_AlwaysReturnsJson(t *testing.T) {
-	s := newTestServer(t, false)
+	s, _ := serverWithMockVersionProbe(t, http.NotFound)
 	res, err := call(t, s.handleGetRuntimeInfo, map[string]any{})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)

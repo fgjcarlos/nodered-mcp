@@ -138,9 +138,9 @@ func TestCapabilityGuidance_StreamDisabledNamesMCPFlag(t *testing.T) {
 }
 
 // The setting-disabled reason must not claim the operator closed the
-// gate. parseRuntimeStateEnabled returns false for three different
-// causes — enabled:false, a missing runtimeState key, and an
-// unreadable /settings body — and the probe cannot tell them apart.
+// gate. parseRuntimeStateEnabled returns false for two different
+// causes — enabled:false and a missing runtimeState key — and the
+// probe cannot tell them apart.
 func TestCapabilityGuidance_SettingDisabledDoesNotClaimAClosedGate(t *testing.T) {
 	for _, tool := range []string{"set_flows_state"} {
 		r, _ := capabilityGuidance(tool, CapSettingDisabled, RuntimeProbe{})
