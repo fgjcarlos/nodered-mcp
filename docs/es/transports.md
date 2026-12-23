@@ -15,6 +15,7 @@ contrario, el valor por defecto es suficiente.
 - [stdio (predeterminado)](#stdio-predeterminado)
 - [http (streamable HTTP)](#http-streamable-http)
   - [Autenticación del transporte HTTP](#autenticación-del-transporte-http)
+  - [Detrás de un proxy inverso](#detrás-de-un-proxy-inverso)
 - [OAuth 2.1 (alternativa al bearer token)](#oauth-21-alternativa-al-bearer-token)
 
 ## ¿Qué transporte necesito?
@@ -92,9 +93,49 @@ en una respuesta. Las solicitudes rechazadas se registran con la dirección de
 quien las hizo.
 
 Aquí sigue sin haber cifrado de transporte: en una red no fiable,
-colócalo detrás de un proxy inverso que termine TLS. Los clientes web
-alojados que necesitan OAuth en lugar de un token fijo se tratan en la
-siguiente sección.
+colócalo detrás de un proxy inverso que termine TLS, como describe la
+siguiente sección. Los clientes web alojados que necesitan OAuth en lugar de
+un token fijo se tratan en [OAuth 2.1](#oauth-21-alternativa-al-bearer-token).
+
+### Detrás de un proxy inverso
+
+Ejecuta el proxy en la misma máquina, enlaza `nodered-mcp` a `127.0.0.1` y
+**configura un token u OAuth**. El servidor no lo exige en un enlace a
+loopback, pero el proxy hace que esa dirección sea alcanzable desde la red.
+
+```bash
+nodered-mcp serve --transport http --http-addr 127.0.0.1:8090 --http-token "$(openssl rand -hex 32)"
+```
+
+Con Caddy, esta es toda la configuración:
+
+```
+mcp.example.com {
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+Con un token u OAuth, el servidor acepta cualquier cabecera `Host`, así que da
+igual que el proxy conserve el nombre público o lo reescriba.
+
+**Sin token ni OAuth**, una solicitud que llega por loopback debe llevar un
+`Host` de loopback (`127.0.0.1`, `localhost` o `[::1]`, con cualquier puerto).
+Cualquier otro recibe `403 Forbidden: invalid Host header`. Esto detiene el
+[DNS rebinding](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices#local-mcp-server-compromise),
+con el que una página web que visitas alcanza un servidor de tu propia
+máquina. `MCP_ALLOW_INSECURE_LOOPBACK` no lo cambia. Si el propio proxy hace la
+autenticación (mTLS, por ejemplo) y no quieres un token en el servidor, haz que
+el proxy reescriba la cabecera:
+
+| Proxy | Ajuste |
+|---|---|
+| Caddy | `header_up Host 127.0.0.1` dentro de `reverse_proxy` |
+| nginx | `proxy_set_header Host 127.0.0.1;` |
+| Traefik | `passHostHeader: false` en el balanceador del servicio, con `http://127.0.0.1:8090` como URL del servidor |
+
+Todos los clientes comparten la dirección del proxy y, por tanto, su cupo de
+solicitudes. Consulta
+[Rate limiting behind a reverse proxy](../../SECURITY.md#rate-limiting-behind-a-reverse-proxy).
 
 ## OAuth 2.1 (alternativa al bearer token)
 

@@ -15,6 +15,7 @@ default is fine.
 - [stdio (default)](#stdio-default)
 - [http (streamable HTTP)](#http-streamable-http)
   - [Authenticating the HTTP transport](#authenticating-the-http-transport)
+  - [Behind a reverse proxy](#behind-a-reverse-proxy)
 - [OAuth 2.1 (alternative to the bearer token)](#oauth-21-alternative-to-the-bearer-token)
 
 ## Which transport do I need?
@@ -89,9 +90,48 @@ about how much of it was right, and the token never appears in a
 response. Rejected requests are logged with the caller's address.
 
 There is still no transport encryption here: over an untrusted
-network, put it behind a TLS-terminating reverse proxy. Hosted web
-clients that need OAuth instead of a fixed token are covered in the
-next section.
+network, put it behind a TLS-terminating reverse proxy, as described in
+the next section. Hosted web clients that need OAuth instead of a fixed
+token are covered in [OAuth 2.1](#oauth-21-alternative-to-the-bearer-token).
+
+### Behind a reverse proxy
+
+Run the proxy on the same machine, bind `nodered-mcp` to `127.0.0.1`, and
+**set a token or OAuth**. The server does not demand one on a loopback
+bind, but the proxy makes that address reachable from the network.
+
+```bash
+nodered-mcp serve --transport http --http-addr 127.0.0.1:8090 --http-token "$(openssl rand -hex 32)"
+```
+
+With Caddy, this is the whole configuration:
+
+```
+mcp.example.com {
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+With a token or OAuth, the server accepts any `Host` header, so it does not
+matter whether the proxy keeps the public name or rewrites it.
+
+**Without a token or OAuth**, a request that arrives over loopback must
+carry a loopback `Host` (`127.0.0.1`, `localhost` or `[::1]`, with any
+port). Anything else gets `403 Forbidden: invalid Host header`. This stops
+[DNS rebinding](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices#local-mcp-server-compromise),
+where a web page you visit reaches a server on your own machine.
+`MCP_ALLOW_INSECURE_LOOPBACK` does not change it. If the proxy does the
+authentication itself (mTLS, for example) and you do not want a token in
+the server, make the proxy rewrite the header:
+
+| Proxy | Setting |
+|---|---|
+| Caddy | `header_up Host 127.0.0.1` inside `reverse_proxy` |
+| nginx | `proxy_set_header Host 127.0.0.1;` |
+| Traefik | `passHostHeader: false` in the service's load balancer, with `http://127.0.0.1:8090` as the server URL |
+
+All clients share the proxy's address, and so its request allowance. See
+[Rate limiting behind a reverse proxy](../SECURITY.md#rate-limiting-behind-a-reverse-proxy).
 
 ## OAuth 2.1 (alternative to the bearer token)
 

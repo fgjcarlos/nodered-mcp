@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fgjcarlos/nodered-mcp/internal/nodered"
+	"github.com/fgjcarlos/nodered-mcp/internal/oauth"
 )
 
 // runHTTPSmoke wires the production runHTTP against a random loopback
@@ -25,6 +26,12 @@ import (
 // 5s, fail the test if the listener never opens, and otherwise hand
 // control back to the caller.
 func runHTTPSmoke(t *testing.T, s *Server, token string) (string, func()) {
+	t.Helper()
+	return runHTTPSmokeAuth(t, s, token, nil)
+}
+
+// runHTTPSmokeAuth is runHTTPSmoke with a choice of authentication.
+func runHTTPSmokeAuth(t *testing.T, s *Server, token string, verifier *oauth.Verifier) (string, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	addr := "127.0.0.1:0"
@@ -47,7 +54,7 @@ func runHTTPSmoke(t *testing.T, s *Server, token string) (string, func()) {
 	deadline := time.Now().Add(5 * time.Second)
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- s.runHTTP(ctx, bound, token, nil)
+		errCh <- s.runHTTP(ctx, bound, token, verifier)
 	}()
 	for time.Now().Before(deadline) {
 		c, err := net.DialTimeout("tcp", bound, 100*time.Millisecond)

@@ -641,8 +641,17 @@ func (s *Server) runHTTP(ctx context.Context, addr, token string, verifier *oaut
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// mcp-go answers 403 to a foreign Host on a loopback connection, to stop
+	// DNS rebinding: a web page that points its own domain at 127.0.0.1 and
+	// drives the server from the victim's browser. A reverse proxy on this
+	// machine that keeps the public Host looks the same (issue #508). With a
+	// token or OAuth the check adds nothing, because the browser never
+	// attaches those credentials by itself. Without them it is the only
+	// guard, so it stays on, also with AllowInsecureLoopback.
+	authenticated := token != "" || verifier != nil
 	mcpHTTP := server.NewStreamableHTTPServer(s.mcpServer,
-		server.WithStreamableHTTPServer(httpServer))
+		server.WithStreamableHTTPServer(httpServer),
+		server.WithDisableLocalhostProtection(authenticated))
 
 	handler, err := s.buildHTTPHandler(addr, token, verifier, mcpHTTP)
 	if err != nil {

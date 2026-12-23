@@ -6,6 +6,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- The HTTP transport works behind a reverse proxy on the same machine that
+  keeps the public `Host` header, which is what Caddy and Traefik do by
+  default. With a token or OAuth configured, those requests used to get
+  `403 Forbidden: invalid Host header`. Without authentication they are still
+  rejected, as protection against DNS rebinding. The proxy setup is now
+  documented (#508).
+
 ## [0.11.1] - 2026-12-23
 
 ### Security
