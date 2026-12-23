@@ -159,10 +159,6 @@ func (s *Server) runtimeProbe(ctx context.Context, settings json.RawMessage) Run
 	// "endpoint_not_mounted".
 	p.RuntimeLogsMounted, p.RuntimeLogsError = probeLogsMounted(s, ctx)
 
-	// 4. /diagnostics mounted? Added in NR 3.1; the typed
-	// GetDiagnostics() handles the 404/403 distinction for us.
-	p.DiagnosticsMounted = probeDiagnosticsMounted(s, ctx)
-
 	return p
 }
 
@@ -183,23 +179,6 @@ func probeLogsMounted(s *Server, parent context.Context) (mounted bool, failure 
 		return apiErr.StatusCode != http.StatusNotFound, ""
 	}
 	return false, probeFailure(err)
-}
-
-// probeDiagnosticsMounted returns true when GET /diagnostics is
-// reachable. The handler translates 403 at call time; for the
-// capability matrix we only care whether the endpoint exists.
-func probeDiagnosticsMounted(s *Server, parent context.Context) bool {
-	ctx, cancel := context.WithTimeout(parent, runtimeInfoProbeTimeout)
-	defer cancel()
-	_, err := s.nrClient.GetDiagnostics(ctx)
-	if err == nil {
-		return true
-	}
-	var apiErr *nodered.APIError
-	if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {
-		return apiErr.StatusCode != http.StatusNotFound
-	}
-	return false
 }
 
 // extractRuntimeInfoSubdoc pulls a single sub-object out of

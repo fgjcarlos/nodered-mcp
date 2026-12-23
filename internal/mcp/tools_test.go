@@ -49,37 +49,6 @@ func mockTabDeployment(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == "/flows" && r.Header.Get("Node-RED-Deployment-Type") == "flows"
 }
 
-// mockNestedTab rebuilds the single-flow read shape after a flat deployment.
-func mockNestedTab(body []byte, id string) []byte {
-	var tab map[string]json.RawMessage
-	nodes, configs := []json.RawMessage{}, []json.RawMessage{}
-	for _, raw := range nodered.FlowArray(body) {
-		var m map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &m)
-		var entryID, z string
-		_ = json.Unmarshal(m["id"], &entryID)
-		_ = json.Unmarshal(m["z"], &z)
-		if entryID == id {
-			tab = m
-			delete(tab, "type")
-		}
-		if z != id {
-			continue
-		}
-		if m["x"] != nil && m["y"] != nil {
-			nodes = append(nodes, raw)
-		} else {
-			configs = append(configs, raw)
-		}
-	}
-	tab["nodes"], _ = json.Marshal(nodes)
-	if len(configs) > 0 {
-		tab["configs"], _ = json.Marshal(configs)
-	}
-	out, _ := json.Marshal(tab)
-	return out
-}
-
 // readOnlyTools is the exact set a server started with readOnly=true must
 // expose. Anything that writes config, mutates the palette, or fires a node
 // into a live runtime is deliberately absent — inject_node included: firing an

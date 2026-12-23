@@ -77,7 +77,6 @@ type RuntimeProbe struct {
 	DebugStream        StreamObservation
 	StatusStream       StreamObservation
 	RuntimeLogsMounted bool // GET /logs did not 404
-	DiagnosticsMounted bool // GET /diagnostics did not 404/403
 }
 
 // noderedCapabilityMatrix classifies every tool in the MCP against
@@ -280,9 +279,3 @@ func classifyRuntimeLogsTool(p RuntimeProbe) Capability {
 	}
 	return CapOK
 }
-
-// DiagnosticsMounted remains on RuntimeProbe even though no
-// classifier reads it today — the JSON consumer still wants to
-// know whether the admin API actually served /diagnostics when
-// the matrix was built. Keeping it on the struct preserves that
-// signal for future use without re-running the loop.

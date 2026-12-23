@@ -73,7 +73,8 @@ func TestHandleGetRuntimeInfo_NR5FullOk(t *testing.T) {
 		case "/settings":
 			_, _ = w.Write([]byte(`{"version":"5.0.1","runtimeState":{"enabled":true,"ui":false},"flowFile":"flows.json"}`))
 		case "/diagnostics":
-			_, _ = w.Write([]byte(`{"heapUsed":1234}`))
+			// The matrix classifies get_diagnostics by version (issue #526).
+			t.Error("get_runtime_info requested /diagnostics and does not use it")
 		case "/logs":
 			_, _ = w.Write([]byte(`[]`))
 		default:
@@ -95,7 +96,7 @@ func TestHandleGetRuntimeInfo_NR5FullOk(t *testing.T) {
 		t.Errorf("/logs was mounted (mock returns []), should be ok, got %q", tc.Text)
 	}
 	if !strings.Contains(tc.Text, `"get_diagnostics": "ok"`) {
-		t.Errorf("/diagnostics returned 200, should be ok, got %q", tc.Text)
+		t.Errorf("get_diagnostics should be ok on NR 5.0.1, got %q", tc.Text)
 	}
 }
 
@@ -189,7 +190,7 @@ func TestHandleGetRuntimeInfo_FlowsStateVersion(t *testing.T) {
 }
 
 // TestHandleGetRuntimeInfo_NR3BelowFloor exercises the
-// version_too_low branch: a NR 3.0 mock with no /diagnostics.
+// version_too_low branch with a NR 3.0 mock.
 func TestHandleGetRuntimeInfo_NR3BelowFloor(t *testing.T) {
 	s, _ := serverWithMockVersionProbe(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -361,7 +362,8 @@ func TestHandleGetRuntimeInfo_CapabilityGuidanceOkCarriesNothing(t *testing.T) {
 		case "/settings":
 			_, _ = w.Write([]byte(`{"version":"5.0.1","runtimeState":{"enabled":true}}`))
 		case "/diagnostics":
-			_, _ = w.Write([]byte(`{"heapUsed":1234}`))
+			// The matrix classifies get_diagnostics by version (issue #526).
+			t.Error("get_runtime_info requested /diagnostics and does not use it")
 		case "/logs":
 			_, _ = w.Write([]byte(`[]`))
 		default:
