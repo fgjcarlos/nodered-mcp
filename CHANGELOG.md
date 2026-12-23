@@ -31,6 +31,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   later. Both were refused below 5.0.0, although Node-RED has supported them
   since 2.0.0. `set_context` also recognizes a Node-RED that has just started,
   instead of refusing for up to 30 seconds (#506).
+- `set_context` no longer uses up the backup window. Each call saved two
+  snapshots, so about 25 calls evicted every backup of a real edit. It now
+  takes one, before its helper is installed, and any write reuses the newest
+  snapshot when the flows have not changed since (#505).
 - When `init --write` cannot edit a client's config, the message now names the
   step that is left. It still exits with an error.
 - `create_subflow` and `update_subflow` give the subflow id to inner nodes

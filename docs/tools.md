@@ -243,8 +243,8 @@ their successful responses.
 
 The palette tools and `inject_node` do not advertise these limits: the palette
 changes the installed modules and `inject_node` fires a message, and neither
-changes the flow configuration. `set_context` takes backups for both helper
-deployments; those backups do not contain runtime context values. No additional
+changes the flow configuration. `set_context` takes a backup before it installs
+its helper; that backup does not contain runtime context values. No additional
 filesystem or secret access is granted to the MCP server.
 
 ### Which writes snapshot the flow configuration
@@ -263,7 +263,12 @@ proceed.
   `instantiate_subflow`;
 - the runtime state: `set_flows_state` (it starts or stops the runtime, and
   snapshots the configuration before it does);
-- `set_context`, before installing and removing its temporary helper.
+- `set_context`, before installing its temporary helper.
+
+When the newest snapshot already holds the same flows, it is reused and no new
+file is written. `set_context` leaves the configuration as it was, so its
+snapshot can take one place on top of `NODERED_BACKUP_KEEP` instead of evicting
+an older one; the next edit returns to the usual number.
 
 **Takes no snapshot:**
 
@@ -555,8 +560,8 @@ inject/function pair writes in that tab's context and is removed afterward.
 The tool does not write another node's private context; `get_context` still
 reads node scope.
 
-Both deployments use Node-RED's nodes-only mode with a revision check and a
-backup. Existing entries are unchanged; no full or tab deploy is used as a
+Both deployments use Node-RED's nodes-only mode with a revision check, and a
+backup is taken before the first one. Existing entries are unchanged; no full or tab deploy is used as a
 fallback. The tool waits for the context store to acknowledge the write before
 reporting success, so the connection needs permission to read context as well
 as deploy and inject. With `path: true`, a key such as `a.b[0]` changes a nested
@@ -565,7 +570,7 @@ value; without that opt-in, the tool rejects it before deploying anything.
 Avoid editing the configuration concurrently. If another client changes it
 before cleanup, the tool will not overwrite those edits and reports the
 remaining helper IDs. If the write outcome is unconfirmed, read it back before
-retrying. A backup taken before cleanup can itself include the temporary
+retrying. If cleanup failed, a later backup can itself include the temporary
 entries; prior persistent helpers are not removed automatically.
 
 ## Resources (3)

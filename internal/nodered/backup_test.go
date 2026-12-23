@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -133,12 +134,7 @@ func TestSnapshotFlows_ConcurrentWritesHaveDistinctFilenames(t *testing.T) {
 	dir := t.TempDir()
 	backupDir := filepath.Join(dir, "backups")
 
-	// The handler just needs to return something parseable for every GET;
-	// concurrency is what we're exercising, not the response shape.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	t.Cleanup(srv.Close)
+	srv := changingFlowsServer(t)
 
 	c, _ := NewClient(Options{BaseURL: srv.URL, Token: "t", BackupDir: backupDir})
 	ctx := context.Background()
@@ -224,10 +220,7 @@ func TestSnapshotFlows_RetentionPrunesOldBackups(t *testing.T) {
 	dir := t.TempDir()
 	backupDir := filepath.Join(dir, "backups")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	t.Cleanup(srv.Close)
+	srv := changingFlowsServer(t)
 
 	c, _ := NewClient(Options{BaseURL: srv.URL, BackupDir: backupDir, BackupKeep: keep})
 	ctx := context.Background()
@@ -430,7 +423,7 @@ func TestSnapshotFlowsSubprocessWriter(t *testing.T) {
 	}
 	c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: dir, BackupKeep: keep})
 	for i := 0; i < count; i++ {
-		if _, err := c.saveFlowSnapshot(RawFlow(`[]`)); err != nil {
+		if _, err := c.saveFlowSnapshot(RawFlow(fmt.Sprintf(`[{"id":"%d-%d"}]`, os.Getpid(), i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -515,10 +508,7 @@ func TestSnapshotFlows_ZeroKeepDisablesRetention(t *testing.T) {
 	dir := t.TempDir()
 	backupDir := filepath.Join(dir, "backups")
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	t.Cleanup(srv.Close)
+	srv := changingFlowsServer(t)
 
 	// BackupKeep=-1 is the opt-out sentinel (NODERED_BACKUP_KEEP=0 from config).
 	c, _ := NewClient(Options{BaseURL: srv.URL, BackupDir: backupDir, BackupKeep: -1})
@@ -542,5 +532,56 @@ func TestSnapshotFlows_ZeroKeepDisablesRetention(t *testing.T) {
 	}
 	if count != total {
 		t.Errorf("expected all %d backup files with keep disabled, got %d", total, count)
+	}
+}
+
+// changingFlowsServer answers every GET with a different configuration: a
+// snapshot identical to the newest one is not written again.
+func changingFlowsServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	var n atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `[{"id":"tab%d","type":"tab"}]`, n.Add(1))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestSaveFlowSnapshot_ReusesTheNewestWhenNothingChanged(t *testing.T) {
+	const a, b = `[{"id":"a","type":"tab"}]`, `[{"id":"b","type":"tab"}]`
+	cases := []struct {
+		name  string
+		saved []string
+		want  int
+	}{
+		{"same", []string{a, a, a}, 1},
+		{"same flows in the other API shape", []string{a, `{"flows":` + a + `,"rev":"1"}`, `{"flows":` + a + `,"rev":"2"}`}, 1},
+		{"back to an older configuration", []string{a, b, a}, 3},
+		{"other node order", []string{`[{"id":"a"},{"id":"b"}]`, `[{"id":"b"},{"id":"a"}]`}, 2},
+		{"empty configuration", []string{`[]`, `[]`, a}, 2},
+		{"not a configuration", []string{`{}`, `{}`}, 2},
+		{"damaged newest file", []string{`[{"id":"a","ty`, a}, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := NewClient(Options{BaseURL: "http://x", BackupDir: t.TempDir()})
+			for _, raw := range tc.saved {
+				path, err := c.saveFlowSnapshot(RawFlow(raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("the returned snapshot does not exist: %v", err)
+				}
+				if want := FlowArray(RawFlow(raw)); !equalContextFlows(FlowArray(data), want) {
+					t.Errorf("the returned snapshot holds %s, want %s", data, raw)
+				}
+			}
+			backups, err := c.ListBackups()
+			if err != nil || len(backups) != tc.want {
+				t.Errorf("backups = %d, want %d (err=%v)", len(backups), tc.want, err)
+			}
+		})
 	}
 }

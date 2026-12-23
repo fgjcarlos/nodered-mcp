@@ -39,6 +39,24 @@ func (c *Client) snapshotFlows(ctx context.Context) (string, error) {
 // saveFlowSnapshot persists an already-fetched configuration. Revision-aware
 // deployments use it so the backup and deployed base cannot come from different reads.
 func (c *Client) saveFlowSnapshot(raw RawFlow) (string, error) {
+	return c.saveSnapshot(raw, c.backupKeep)
+}
+
+// saveContextSnapshot is saveFlowSnapshot for set_context, which leaves the
+// configuration as it was. Its snapshot gets one slot on top of the window,
+// so it does not evict one that protects a real edit (issue #505). The next
+// edit finds it identical, reuses it and prunes back to the window.
+func (c *Client) saveContextSnapshot(raw RawFlow) (string, error) {
+	keep := c.backupKeep
+	if keep > 0 {
+		keep++
+	}
+	return c.saveSnapshot(raw, keep)
+}
+
+// saveSnapshot writes raw unless the newest backup already holds the same
+// flows, and then prunes the directory to keep snapshots.
+func (c *Client) saveSnapshot(raw RawFlow, keep int) (string, error) {
 	c.backupMu.Lock()
 	defer c.backupMu.Unlock()
 
@@ -47,6 +65,44 @@ func (c *Client) saveFlowSnapshot(raw RawFlow) (string, error) {
 		return "", fmt.Errorf("backup: creating dir %q: %w", filepath.Base(dir), backupPathError(dir, err))
 	}
 
+	name := c.newestBackupHolding(raw)
+	if name == "" {
+		var err error
+		if name, err = writeSnapshotFile(dir, raw); err != nil {
+			return "", err
+		}
+	}
+	if c.sessionBackup == "" {
+		c.sessionBackup = name
+	}
+	if keep > 0 {
+		pruneBackups(dir, keep, c.sessionBackup, name)
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// newestBackupHolding returns the name of the newest backup when it holds the
+// same flows as raw, or "". Some writes save the bare array and others the
+// {rev, flows} envelope, so the flows are compared and not the bytes. Any
+// doubt, such as an unreadable or partly written file, is a "", so a new
+// snapshot is written.
+func (c *Client) newestBackupHolding(raw RawFlow) string {
+	backups, err := c.ListBackups()
+	if err != nil || len(backups) == 0 {
+		return ""
+	}
+	data, err := c.ReadBackup(backups[0].Name)
+	if err != nil {
+		return ""
+	}
+	saved, current := FlowArray(data), FlowArray(raw)
+	if saved == nil || current == nil || !equalContextFlows(saved, current) {
+		return ""
+	}
+	return backups[0].Name
+}
+
+func writeSnapshotFile(dir string, raw RawFlow) (string, error) {
 	// The fixed-width epoch-nanosecond serial stays distinguishable across
 	// processes; exclusive creation increments it only when a timestamp ties.
 	now := time.Now().UTC()
@@ -63,15 +119,8 @@ func (c *Client) saveFlowSnapshot(raw RawFlow) (string, error) {
 		return "", fmt.Errorf("backup: writing %q: %w", name, backupPathError(filepath.Join(dir, name), err))
 	}
 
-	path := filepath.Join(dir, name)
 	slog.Info("flows backup written", "file", name, "bytes", len(raw))
-	if c.sessionBackup == "" {
-		c.sessionBackup = name
-	}
-	if c.backupKeep > 0 {
-		pruneBackups(dir, c.backupKeep, c.sessionBackup, name)
-	}
-	return path, nil
+	return name, nil
 }
 
 func openSnapshotFile(dir, stamp string, serial int64) (*os.File, string, error) {
