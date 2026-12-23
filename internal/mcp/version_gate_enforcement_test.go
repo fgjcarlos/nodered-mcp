@@ -19,7 +19,7 @@ package mcp
 //   3. inject_node without a payload still works on a
 //      known-too-low version. The no-payload path is the one
 //      every supported NR release actually handles, and breaking
-//      it on a runtime whose version is below 5.0 would be a
+//      it on a runtime whose version is below 2.0 would be a
 //      regression of the original behaviour every existing
 //      caller depends on.
 //
@@ -111,15 +111,15 @@ func primeVersionCache(t *testing.T, s *Server) nodered.Version {
 // --- RefuseForVersion unit tests -----------------------------------------
 
 func TestRefuseForVersion_KnownTooLow_Refuses(t *testing.T) {
-	refuse, msg := RefuseForVersion("set_context", nodered.Version{Major: 4, Minor: 0, Patch: 0, Known: true, Raw: "4.0.0"})
+	refuse, msg := RefuseForVersion("set_context", nodered.Version{Major: 1, Minor: 3, Patch: 7, Known: true, Raw: "1.3.7"})
 	if !refuse {
-		t.Fatalf("expected refuse on 4.0.0 for set_context (min 5.0.0)")
+		t.Fatalf("expected refuse on 1.3.7 for set_context (min 2.0.0)")
 	}
-	if !strings.Contains(msg, "5.0.0") {
-		t.Errorf("msg should name the required minimum 5.0.0, got %q", msg)
+	if !strings.Contains(msg, "2.0.0") {
+		t.Errorf("msg should name the required minimum 2.0.0, got %q", msg)
 	}
-	if !strings.Contains(msg, "4.0.0") {
-		t.Errorf("msg should name the detected version 4.0.0, got %q", msg)
+	if !strings.Contains(msg, "1.3.7") {
+		t.Errorf("msg should name the detected version 1.3.7, got %q", msg)
 	}
 }
 
@@ -171,7 +171,7 @@ func TestRefuseForVersion_NoMinimum_DoesNotRefuse(t *testing.T) {
 // refused call touches no HTTP endpoint at all.
 func TestHandleSetContext_RefusedOnTooLowVersion_NoWriteReachesFixture(t *testing.T) {
 	var writes int32
-	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_, s := versionedFixture(t, "1.3.7", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Catch-all that fails on any write method. GET
 		// probes are not part of set_context, but if the
 		// guard ever regresses and one sneaks in, we want
@@ -183,8 +183,8 @@ func TestHandleSetContext_RefusedOnTooLowVersion_NoWriteReachesFixture(t *testin
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
-	if v := primeVersionCache(t, s); !v.Known || v.Major != 4 {
-		t.Fatalf("seeded cache not 4.0.0, got %+v", v)
+	if v := primeVersionCache(t, s); !v.Known || v.Major != 1 {
+		t.Fatalf("seeded cache not 1.3.7, got %+v", v)
 	}
 
 	res, err := s.handleSetContext(context.Background(), mcp.CallToolRequest{
@@ -210,11 +210,11 @@ func TestHandleSetContext_RefusedOnTooLowVersion_NoWriteReachesFixture(t *testin
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "5.0.0") {
-		t.Errorf("refusal should name the required minimum 5.0.0, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "2.0.0") {
+		t.Errorf("refusal should name the required minimum 2.0.0, got %q", tc.Text)
 	}
-	if !strings.Contains(tc.Text, "4.0.0") {
-		t.Errorf("refusal should name the detected version 4.0.0, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "1.3.7") {
+		t.Errorf("refusal should name the detected version 1.3.7, got %q", tc.Text)
 	}
 	if got := atomic.LoadInt32(&writes); got != 0 {
 		t.Errorf("refused call reached the fixture %d times, want 0", got)
@@ -259,7 +259,7 @@ func TestHandleSetContext_ProceedsOnSupportedVersion(t *testing.T) {
 	}
 }
 
-// Unknown versions cannot guarantee nodes-only context deployment.
+// An unknown version may be too old for the helper, so nothing is deployed.
 func TestHandleSetContext_RefusesUnknownVersionWithoutDeploy(t *testing.T) {
 	_, s := versionedFixture(t, "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/settings" {
@@ -268,14 +268,14 @@ func TestHandleSetContext_RefusesUnknownVersionWithoutDeploy(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	res, err := callHelperTool(context.Background(), s, "set_context", map[string]any{"scope": "global", "key": "k", "value": "42"})
-	if err != nil || !res.IsError || resultFirstText(res) != "setting context: set_context requires a detected Node-RED 5.x runtime for nodes-only deployment; no context write was started" {
+	if err != nil || !res.IsError || resultFirstText(res) != "setting context: set_context requires a detected Node-RED version of 2.0.0 or later; no context write was started" {
 		t.Fatalf("result=%+v err=%v", res, err)
 	}
 }
 
 func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 	var writes int32
-	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_, s := versionedFixture(t, "1.3.7", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
 			atomic.AddInt32(&writes, 1)
@@ -290,8 +290,8 @@ func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
-	if v := primeVersionCache(t, s); !v.Known || v.Major != 4 {
-		t.Fatalf("seeded cache not 4.0.0, got %+v", v)
+	if v := primeVersionCache(t, s); !v.Known || v.Major != 1 {
+		t.Fatalf("seeded cache not 1.3.7, got %+v", v)
 	}
 
 	res, err := s.handleInjectNode(context.Background(), mcp.CallToolRequest{
@@ -310,11 +310,11 @@ func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "5.0.0") {
-		t.Errorf("refusal should name the required minimum 5.0.0, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "2.0.0") {
+		t.Errorf("refusal should name the required minimum 2.0.0, got %q", tc.Text)
 	}
-	if !strings.Contains(tc.Text, "4.0.0") {
-		t.Errorf("refusal should name the detected version 4.0.0, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "1.3.7") {
+		t.Errorf("refusal should name the detected version 1.3.7, got %q", tc.Text)
 	}
 	if got := atomic.LoadInt32(&writes); got != 0 {
 		t.Errorf("refused call reached the fixture %d times, want 0", got)
@@ -324,13 +324,13 @@ func TestHandleInjectNode_PayloadRefusedOnTooLowVersion_NoWrite(t *testing.T) {
 // TestHandleInjectNode_NoPayloadStillFiresOnTooLowVersion pins
 // down the issue's explicit "preserve no-payload injection on
 // versions where it actually works" requirement. The payload
-// path is 5.0+; the bare POST has been there since the original
+// path is 2.0+; the bare POST has been there since the original
 // inject_node. A guard at function entry would refuse this
 // legitimate call; the issue is explicit that the guard belongs
 // at the payload dispatch.
 func TestHandleInjectNode_NoPayloadStillFiresOnTooLowVersion(t *testing.T) {
 	var posts []capture
-	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_, s := versionedFixture(t, "1.3.7", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := capture{method: r.Method, path: r.URL.Path}
 		if r.Body != nil {
 			c.body, _ = io.ReadAll(r.Body)
@@ -345,8 +345,8 @@ func TestHandleInjectNode_NoPayloadStillFiresOnTooLowVersion(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
-	if v := primeVersionCache(t, s); !v.Known || v.Major != 4 {
-		t.Fatalf("seeded cache not 4.0.0, got %+v", v)
+	if v := primeVersionCache(t, s); !v.Known || v.Major != 1 {
+		t.Fatalf("seeded cache not 1.3.7, got %+v", v)
 	}
 
 	res, err := s.handleInjectNode(context.Background(), mcp.CallToolRequest{
@@ -356,7 +356,7 @@ func TestHandleInjectNode_NoPayloadStillFiresOnTooLowVersion(t *testing.T) {
 		t.Fatalf("handler returned err=%v", err)
 	}
 	if res == nil || res.IsError {
-		t.Fatalf("no-payload inject must still work on 4.0, got error: %+v", res.Content)
+		t.Fatalf("no-payload inject must still work on 1.3, got error: %+v", res.Content)
 	}
 	tc := res.Content[0].(mcp.TextContent)
 	if !strings.Contains(tc.Text, "fired") || strings.Contains(tc.Text, "version was not detected") {

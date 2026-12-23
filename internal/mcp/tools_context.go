@@ -42,7 +42,7 @@ func (s *Server) handleGetContext(ctx context.Context, req mcp.CallToolRequest) 
 	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s\n```", payload)), nil
 }
 
-// handleSetContext writes through temporary nodes on a revisioned Node-RED 5.x deployment.
+// handleSetContext writes through temporary nodes on a revisioned nodes-only deployment.
 func (s *Server) handleSetContext(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	scope, err := req.RequireString("scope")
 	if err != nil {

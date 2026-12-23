@@ -27,6 +27,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   restart and exits 0, also with `--write`. When it differs, it lists the
   changes and prints the remove and add commands, keeping the current backup
   directory (#502).
+- `inject_node` with a message and `set_context` work on Node-RED 2.0.0 and
+  later. Both were refused below 5.0.0, although Node-RED has supported them
+  since 2.0.0. `set_context` also recognizes a Node-RED that has just started,
+  instead of refusing for up to 30 seconds (#506).
 - When `init --write` cannot edit a client's config, the message now names the
   step that is left. It still exits with an error.
 - `create_subflow` and `update_subflow` give the subflow id to inner nodes

@@ -479,7 +479,7 @@ func (s *Server) handleEnableFlow(ctx context.Context, req mcp.CallToolRequest) 
 //
 // The with-message path goes through InjectNodeWithBody (added by
 // issue #52 for set_context) with the magic __user_inject_props__
-// trigger that makes Node-RED 5.x forward the body to node.receive.
+// trigger that makes Node-RED forward the body to node.receive.
 // The trigger's value is the inject's per-call prop override list;
 // an empty array means "use this body as msg", which is what we
 // want when the operator is commissioning a flow with a specific
@@ -537,8 +537,8 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 	// Version gate (issue #316). The guard is conditional on the
 	// message being present: the no-message path is the original
 	// behaviour and works on every supported NR, while the
-	// __user_inject_props__ override is what only behaves
-	// as documented on 5.0+. Gating only on hasMessage is what
+	// __user_inject_props__ override only exists since 2.0.0
+	// (issue #506). Gating only on hasMessage is what
 	// preserves the no-message call on an old runtime (Decision
 	// 1) while still placing the check before the disabled/lookup
 	// probe (the issue's acceptance criterion that "no GET
@@ -547,7 +547,7 @@ func (s *Server) handleInjectNode(ctx context.Context, req mcp.CallToolRequest) 
 	// ponytail: condition-on-message is the smallest structural
 	// change that satisfies both constraints. A future audit
 	// that wants the no-message path gated too (e.g. a feature
-	// that lands after 5.0) can drop the conditional and the
+	// that lands later) can drop the conditional and the
 	// no-message regression test will need to flip its expected
 	// outcome.
 	if hasMessage {
@@ -653,11 +653,7 @@ func decodePayloadObject(payload json.RawMessage) (map[string]json.RawMessage, b
 }
 
 // buildInjectPayloadBody wraps a payload into the body shape
-// Node-RED 5.x's /inject/:id handler expects. The trigger field
-// name and value are documented on Client.InjectNodeWithBody.
-
-// buildInjectPayloadBody wraps a payload into the body shape
-// Node-RED 5.x's /inject/:id handler expects. The trigger field
+// Node-RED's /inject/:id handler expects. The trigger field
 // name and value are documented on Client.InjectNodeWithBody.
 func buildInjectPayloadBody(payload json.RawMessage) json.RawMessage {
 	// {"<payload fields>", "__user_inject_props__":[]}

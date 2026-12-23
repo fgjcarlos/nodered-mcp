@@ -282,7 +282,7 @@ that knows the **effective configuration** a write would deploy.
 
 ## Context helper lifecycle
 
-On a detected Node-RED 5.x runtime, `set_context` installs an isolated
+On a detected Node-RED 2.0.0 or later, `set_context` installs an isolated
 inject/function pair in a temporary tab (`global`) or an enabled target tab
 (`flow`). The nodes-only deployment carries the snapshot revision and keeps
 all existing entries unchanged. The context payload goes through the inject

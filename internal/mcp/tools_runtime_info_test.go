@@ -231,15 +231,15 @@ func TestHandleGetRuntimeInfo_NoProbesSucceeds(t *testing.T) {
 }
 
 // TestHandleGetRuntimeInfo_CapabilityGuidanceOldRuntime is the
-// runtime proof for the version_too_low reason: an NR 3.0 mock
+// runtime proof for the version_too_low reason: an NR 1.3 mock
 // should produce a reason that names the REAL minimum for each
-// gated tool — 3.1.0 for get_diagnostics, 5.0.0 for set_context and
+// gated tool — 3.1.0 for get_diagnostics, 2.0.0 for set_context and
 // inject_node — and a remedy that says "upgrade Node-RED".
 func TestHandleGetRuntimeInfo_CapabilityGuidanceOldRuntime(t *testing.T) {
 	s, _ := serverWithMockVersionProbe(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/settings":
-			_, _ = w.Write([]byte(`{"version":"3.0.0"}`))
+			_, _ = w.Write([]byte(`{"version":"1.3.7"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -259,9 +259,9 @@ func TestHandleGetRuntimeInfo_CapabilityGuidanceOldRuntime(t *testing.T) {
 	if !strings.Contains(tc.Text, `"get_diagnostics"`) || !strings.Contains(tc.Text, `3.1.0`) {
 		t.Errorf("get_diagnostics reason should name 3.1.0 minimum, got %q", tc.Text)
 	}
-	// set_context: real minimum is 5.0.0.
-	if !strings.Contains(tc.Text, `"set_context"`) || !strings.Contains(tc.Text, `5.0.0`) {
-		t.Errorf("set_context reason should name 5.0.0 minimum, got %q", tc.Text)
+	// set_context: real minimum is 2.0.0.
+	if !strings.Contains(tc.Text, `"set_context"`) || !strings.Contains(tc.Text, `2.0.0`) {
+		t.Errorf("set_context reason should name 2.0.0 minimum, got %q", tc.Text)
 	}
 	// Both tools must have a remedy, and each remedy must name
 	// the minimum for THAT tool (the reason must change with the

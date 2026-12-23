@@ -10,19 +10,19 @@ import (
 // change when the tool changes. A generic message that ignores
 // the tool is the failure mode the issue names.
 func TestCapabilityGuidance_OldRuntimeNamesCorrectMinPerTool(t *testing.T) {
-	p := RuntimeProbe{NodeRedVersion: v(3, 0, 0), RuntimeStateEnabled: true}
+	p := RuntimeProbe{NodeRedVersion: v(1, 3, 7), RuntimeStateEnabled: true}
 
-	// set_context: minimum is 5.0.0
-	if r, _ := capabilityGuidance("set_context", CapVersionTooLow, p); !strings.Contains(r, "5.0.0") {
-		t.Errorf("set_context reason should name 5.0.0 minimum, got %q", r)
+	// set_context: minimum is 2.0.0
+	if r, _ := capabilityGuidance("set_context", CapVersionTooLow, p); !strings.Contains(r, "2.0.0") {
+		t.Errorf("set_context reason should name 2.0.0 minimum, got %q", r)
 	}
 	// get_diagnostics: minimum is 3.1.0
 	if r, _ := capabilityGuidance("get_diagnostics", CapVersionTooLow, p); !strings.Contains(r, "3.1.0") {
 		t.Errorf("get_diagnostics reason should name 3.1.0 minimum, got %q", r)
 	}
-	// inject_node: minimum is 5.0.0
-	if r, _ := capabilityGuidance("inject_node", CapVersionTooLow, p); !strings.Contains(r, "5.0.0") {
-		t.Errorf("inject_node reason should name 5.0.0 minimum, got %q", r)
+	// inject_node: minimum is 2.0.0
+	if r, _ := capabilityGuidance("inject_node", CapVersionTooLow, p); !strings.Contains(r, "2.0.0") {
+		t.Errorf("inject_node reason should name 2.0.0 minimum, got %q", r)
 	}
 
 	// And the two minimums must actually differ when the tool differs.
@@ -157,12 +157,12 @@ func TestCapabilityGuidance_SettingDisabledDoesNotClaimAClosedGate(t *testing.T)
 }
 
 // Version-too-low remedy must name the real minimum. set_context's
-// minimum is 5.0.0, get_diagnostics' is 3.1.0 — the remedy must
+// minimum is 2.0.0, get_diagnostics' is 3.1.0 — the remedy must
 // follow.
 func TestCapabilityGuidance_VersionTooLowRemedyNamesMin(t *testing.T) {
-	p := RuntimeProbe{NodeRedVersion: v(3, 0, 0)}
-	if _, m := capabilityGuidance("set_context", CapVersionTooLow, p); !strings.Contains(m, "5.0.0") {
-		t.Errorf("set_context remedy should name 5.0.0, got %q", m)
+	p := RuntimeProbe{NodeRedVersion: v(1, 3, 7)}
+	if _, m := capabilityGuidance("set_context", CapVersionTooLow, p); !strings.Contains(m, "2.0.0") {
+		t.Errorf("set_context remedy should name 2.0.0, got %q", m)
 	}
 	if _, m := capabilityGuidance("get_diagnostics", CapVersionTooLow, p); !strings.Contains(m, "3.1.0") {
 		t.Errorf("get_diagnostics remedy should name 3.1.0, got %q", m)
@@ -176,7 +176,7 @@ func TestCapabilityGuidance_VersionTooLowRemedyNamesMin(t *testing.T) {
 // (noderedCapabilityMatrix only classifies tools it knows) but the
 // handler is a separate loop and could be wrong.
 func TestCapabilityGuidance_UnknownToolName(t *testing.T) {
-	p := RuntimeProbe{NodeRedVersion: v(3, 0, 0)}
+	p := RuntimeProbe{NodeRedVersion: v(1, 3, 7)}
 	r, _ := capabilityGuidance("not_a_real_tool", CapVersionTooLow, p)
 	// With no entry in nodered_min_version_for, we cannot name a
 	// specific minimum. The honest reason is that we do not know

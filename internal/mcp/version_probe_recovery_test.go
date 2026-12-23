@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,7 +75,7 @@ func TestStartupProbe_DetectsLocalRuntime(t *testing.T) {
 // through to the runtime.
 func TestHandleSetContext_LocalRuntimeTooOld_RefusedWithoutSideEffects(t *testing.T) {
 	var writes int32
-	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_, s := versionedFixture(t, "1.3.7", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
 			atomic.AddInt32(&writes, 1)
@@ -102,7 +103,7 @@ func TestHandleSetContext_LocalRuntimeTooOld_RefusedWithoutSideEffects(t *testin
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "4.0.0") || !strings.Contains(tc.Text, "5.0.0") {
+	if !strings.Contains(tc.Text, "1.3.7") || !strings.Contains(tc.Text, "2.0.0") {
 		t.Errorf("refusal should name the detected and required versions, got %q", tc.Text)
 	}
 	if got := atomic.LoadInt32(&writes); got != 0 {
@@ -145,7 +146,7 @@ func TestHandleSetContext_LocalRuntimeSupported_NoUnknownNotice(t *testing.T) {
 // refusal reaches no endpoint beyond the read-only version probe.
 func TestHandleInjectNode_LocalRuntimeTooOld_PayloadRefused(t *testing.T) {
 	var writes int32
-	_, s := versionedFixture(t, "4.0.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_, s := versionedFixture(t, "1.3.7", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
 			atomic.AddInt32(&writes, 1)
@@ -173,10 +174,71 @@ func TestHandleInjectNode_LocalRuntimeTooOld_PayloadRefused(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected TextContent, got %T", res.Content[0])
 	}
-	if !strings.Contains(tc.Text, "4.0.0") || !strings.Contains(tc.Text, "5.0.0") {
+	if !strings.Contains(tc.Text, "1.3.7") || !strings.Contains(tc.Text, "2.0.0") {
 		t.Errorf("refusal should name the detected and required versions, got %q", tc.Text)
 	}
 	if got := atomic.LoadInt32(&writes); got != 0 {
 		t.Errorf("refused call reached the runtime %d times, want 0", got)
+	}
+}
+
+// The client remembers a failed probe for a while. set_context refuses an
+// unknown version, so it must ask again instead of refusing a Node-RED that
+// has come up since.
+func TestHandleSetContext_RecognizesARuntimeThatCameUp(t *testing.T) {
+	var up atomic.Bool
+	runtime := versionedHandler("4.0.9", &contextRuntime{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		runtime.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := nodered.NewClient(nodered.Options{BaseURL: srv.URL, BackupDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(c, Options{Version: "test"})
+	if v := primeVersionCache(t, s); v.Known {
+		t.Fatalf("the version must be unknown while the runtime is down, got %+v", v)
+	}
+	up.Store(true)
+	res, err := callHelperTool(context.Background(), s, "set_context", map[string]any{"scope": "global", "key": "k", "value": "42"})
+	if err != nil || res.IsError {
+		t.Fatalf("result=%+v err=%v", res, err)
+	}
+}
+
+// Issue #506: both tools were refused below 5.0.0, although every release
+// since 2.0.0 supports them.
+func TestMessageInjectionWorksSinceNodeRED2(t *testing.T) {
+	for _, version := range []string{"2.0.0", "3.1.15", "4.0.9"} {
+		t.Run("set_context "+version, func(t *testing.T) {
+			_, s := versionedFixture(t, version, &contextRuntime{})
+			res, err := callHelperTool(context.Background(), s, "set_context", map[string]any{"scope": "global", "key": "k", "value": "42"})
+			if err != nil || res.IsError {
+				t.Fatalf("result=%+v err=%v", res, err)
+			}
+		})
+		t.Run("inject_node "+version, func(t *testing.T) {
+			var body atomic.Value
+			_, s := versionedFixture(t, version, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/inject/n1" {
+					raw, _ := io.ReadAll(r.Body)
+					body.Store(string(raw))
+					return
+				}
+				_, _ = w.Write([]byte(`[{"id":"t","type":"tab"},{"id":"n1","type":"inject","z":"t","wires":[]}]`))
+			}))
+			res, err := callHelperTool(context.Background(), s, "inject_node", map[string]any{"id": "n1", "msg": map[string]any{"payload": "x"}})
+			if err != nil || res.IsError {
+				t.Fatalf("result=%+v err=%v", res, err)
+			}
+			if got := body.Load(); got != `{"__user_inject_props__":[],"payload":"x"}` {
+				t.Errorf("sent %v", got)
+			}
+		})
 	}
 }

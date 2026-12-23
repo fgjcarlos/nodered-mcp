@@ -717,7 +717,7 @@ func (s *Server) registerTools() {
 	// ---- set_context ----------------------------------------------------
 	setContext := mcp.NewTool("set_context",
 		mcp.WithDescription(
-			"Write to the default Node-RED context store on a detected Node-RED 5.x runtime. "+
+			"Write to the default Node-RED context store. Refused when the Node-RED version cannot be detected. "+
 				"Scope global uses a temporary tab; scope flow requires the id of an enabled target tab "+
 				"and installs two temporary nodes there. Node scope is read-only via get_context. "+
 				"Only the temporary entries are deployed (nodes-only, never a tab restart). "+
