@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `dry_run=true` also works in the tools that change one node, one tab or one
+  subflow: `add_node`, `update_node`, `delete_node`, `connect_nodes`,
+  `enable_flow`, `disable_flow`, `create_subflow`, `update_subflow`,
+  `delete_subflow` and `instantiate_subflow`. With `prune_wires=true`,
+  `update_subflow` shows the instances that would lose wires (#532).
+
 ## [0.13.0] - 2026-12-23
 
 ### Added

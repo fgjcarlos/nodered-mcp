@@ -211,7 +211,12 @@ const defaultTimeout = 30 * time.Second
 // Reads (GET endpoints, /context, /settings, etc.) deliberately do NOT
 // take this lock — concurrency between a read and a write is fine and
 // protects the path from a deadlock against the runtime's own reads.
+//
+// A dry run is a read, so it does not take the lock either.
 func (c *Client) writeGuard(ctx context.Context) (func(), error) {
+	if dryRunFrom(ctx) != nil {
+		return func() {}, nil
+	}
 	if err := c.writeMu.LockContext(ctx); err != nil {
 		return nil, &WriteLockRefusedError{Cause: err}
 	}
@@ -245,6 +250,9 @@ func (c *Client) do(ctx context.Context, method, path string, body interface{}, 
 // message rendered to the operator should not include a token-bearing
 // query string.
 func (c *Client) doURL(ctx context.Context, method, u, errorPath string, body interface{}, out interface{}, reqOpts ...func(*http.Request)) error {
+	if method != http.MethodGet && dryRunFrom(ctx) != nil {
+		return fmt.Errorf("refusing %s %s in a dry run; nothing was changed", method, errorPath)
+	}
 	var reqBody io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)

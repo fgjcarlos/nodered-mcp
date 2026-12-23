@@ -312,22 +312,22 @@ and `set_context` still use `id` for flow and node scopes.
 | `update_flow` | `GET /flows` + `POST /flows` | write | Full rewrite; prefer the granular tools; the written tab is judged in the context of the whole configuration; accepts [`dry_run`](#previewing-a-write) |
 | `delete_flow` | `DELETE /flow/:id` | write | Accepts [`dry_run`](#previewing-a-write) |
 | `set_flows` | `POST /flows` | write | Full deploy, most destructive; `force=true` skips structural-reference validation only; function-node JavaScript syntax is always checked; accepts [`dry_run`](#previewing-a-write) |
-| `add_node` | `GET /flows` + `POST /flows` | write | If another tab owns the requested id, the error identifies that tab; choose a fresh id. Confirms when supplied outgoing wires were kept; suggests `connect_nodes` only when there are no outgoing wires |
-| `update_node` | `GET /flows` + `POST /flows` | write | Merges properties; rejects broken references and lists any removed output ports that still have wires. To move a node, save its configuration, use `delete_node` then `add_node` with the destination tab, and reconnect wires as needed |
-| `delete_node` | `GET /flows` + `POST /flows` | write | Cleans incoming wires, links, groups and scope |
-| `connect_nodes` | `GET /flows` + `POST /flows` | write | Refuses a port at or past the source's output count (function and trigger `outputs`, switch rules), a `port` that is not a whole number from 0 to 999, and a wire from a node without outputs (debug, http response, link out, mqtt out), into one without inputs (inject, catch, status, link in) or touching a config node, naming the node and the reason; a wire that already exists is answered as already connected, with no deploy and no backup |
+| `add_node` | `GET /flows` + `POST /flows` | write | If another tab owns the requested id, the error identifies that tab; choose a fresh id. Confirms when supplied outgoing wires were kept; suggests `connect_nodes` only when there are no outgoing wires; accepts [`dry_run`](#previewing-a-write) |
+| `update_node` | `GET /flows` + `POST /flows` | write | Merges properties; rejects broken references and lists any removed output ports that still have wires. To move a node, save its configuration, use `delete_node` then `add_node` with the destination tab, and reconnect wires as needed; accepts [`dry_run`](#previewing-a-write) |
+| `delete_node` | `GET /flows` + `POST /flows` | write | Cleans incoming wires, links, groups and scope; accepts [`dry_run`](#previewing-a-write) |
+| `connect_nodes` | `GET /flows` + `POST /flows` | write | Refuses a port at or past the source's output count (function and trigger `outputs`, switch rules), a `port` that is not a whole number from 0 to 999, and a wire from a node without outputs (debug, http response, link out, mqtt out), into one without inputs (inject, catch, status, link in) or touching a config node, naming the node and the reason; a wire that already exists is answered as already connected, with no deploy and no backup; accepts [`dry_run`](#previewing-a-write) |
 | `validate_flow` | local | read | Dry-run structural and function-node JavaScript syntax checks plus advisory warnings for selected core nodes. Optional `mode="create"` ignores provisional node `z` ownership in a tab document; `mode="update"` checks it against `id` (or the document's top-level id). If neither id is available, update mode explicitly refuses the request. Without `mode`, today's checks apply. Mode does not affect flat arrays: they are judged as a whole as today. `func`, `initialize` and `finalize` are parsed as async function bodies; syntax issues report the node, field and location. A flat array is judged as a whole: unique ids across tabs, subflows and config nodes, a type on every entry, and an owner (tab or subflow) for every node and group. An instance of a subflow not in the payload is not a structural issue. A wire from a node without outputs, into one without inputs or touching a config node is reported as `impossible_wire`, a structural issue, on both the tab document and the flat array shapes |
-| `disable_flow` | `GET /flows` + `POST /flows` | write | |
-| `enable_flow` | `GET /flows` + `POST /flows` | write | |
+| `disable_flow` | `GET /flows` + `POST /flows` | write | Accepts [`dry_run`](#previewing-a-write) |
+| `enable_flow` | `GET /flows` + `POST /flows` | write | Accepts [`dry_run`](#previewing-a-write) |
 | `inject_node` | `POST /inject/:id` | action | Excluded from `--read-only`; optional message. `msg` replaces the whole message; `payload` is deprecated and sets only `msg.payload` (it used to replace the whole message), and `msg` wins when both are given |
 | `export_flow` | `GET /flows` | read | Editor clipboard format: a flat array with the tab (`"type":"tab"`) first, then its nodes, and the global config nodes and subflow definitions they use (transitively) |
 | `import_flow` | `GET /flows` + `POST /flow` | write | Takes the flat editor clipboard (exactly one `tab` element; the nested `[{...tab, nodes}]` shape is still accepted). Ids are kept unless one already exists on the instance; then every node id of the copy is reminted and its wires and references rewritten. Subflows the instance has are reused; a global config node is reused only when the instance has it as a global config node of the same type, otherwise it is created scoped to the new tab (under a reminted id when its id is taken); a missing subflow is refused (create it first with `create_subflow`). An element with canvas coordinates (`x`/`y`) but no `z` is refused. The node-type policy judges every element of the clipboard before the runtime is contacted, including the members of subflow definitions and the global config nodes that end up reused, since an instance of a reused subflow runs the members the instance has. An `http in` route (method + url, leading `/` added as Node-RED does) of the copy that an enabled `http in` node on an enabled tab already serves is still imported, and the result names the route, that node and its tab. Node-RED removes every handler entry registered for a path when a node serving it is closed, so deleting the copy can leave the original route unanswered until its tab is redeployed (`disable_flow` + `enable_flow`, or any deploy of that tab) |
 | `list_subflows` | `GET /flow/global` | read | The JSON is returned without HTML escaping, so a `>` in a rule or function body reads as written instead of `\u003e` |
 | `get_subflow` | `GET /flow/global` | read | |
-| `create_subflow` | `PUT /flow/global` | write | The definition's topology is validated first |
-| `update_subflow` | `PUT /flow/global` | write | The definition's topology is validated first; instances wired to a removed output are listed and the update refused, or trimmed with `prune_wires` |
-| `delete_subflow` | `PUT /flow/global` | write | Refuses while the definition is still instantiated |
-| `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` may not have more ports than the subflow has outputs |
+| `create_subflow` | `PUT /flow/global` | write | The definition's topology is validated first; accepts [`dry_run`](#previewing-a-write) |
+| `update_subflow` | `PUT /flow/global` | write | The definition's topology is validated first; instances wired to a removed output are listed and the update refused, or trimmed with `prune_wires`; accepts [`dry_run`](#previewing-a-write) |
+| `delete_subflow` | `PUT /flow/global` | write | Refuses while the definition is still instantiated; accepts [`dry_run`](#previewing-a-write) |
+| `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` may not have more ports than the subflow has outputs; accepts [`dry_run`](#previewing-a-write) |
 
 `GET /flow/global` adds `_users` (runtime references) to global config nodes,
 including unused nodes. Echoing that field in `PUT /flow/global` can persist it
@@ -336,8 +336,15 @@ nodes; `diff_flows` ignores it in both live flows and older backups.
 
 ### Previewing a write
 
-`update_flow`, `delete_flow`, `set_flows` and `restore_backup` accept
-`dry_run=true`. The tool then reports what it would change, in the format of
+These tools accept `dry_run=true`:
+
+- whole tabs and configurations: `update_flow`, `delete_flow`, `enable_flow`,
+  `disable_flow`, `set_flows` and `restore_backup`;
+- one node: `add_node`, `update_node`, `delete_node` and `connect_nodes`;
+- subflows: `create_subflow`, `update_subflow`, `delete_subflow` and
+  `instantiate_subflow`.
+
+The tool then reports what it would change, in the format of
 [`diff_flows`](#reading-a-diff), and changes nothing: it only reads from
 Node-RED and saves no backup.
 
@@ -349,7 +356,13 @@ Node-RED and saves no backup.
 - If the document carries `credentials`, the answer marks them `hidden` and
   never shows their values. Node-RED does not return the current ones, so the
   answer cannot say whether they would change.
+- `update_subflow` with `prune_wires=true` also shows the instances that would
+  lose wires, in every tab and definition that uses the subflow.
+- `instantiate_subflow` generates an id when `params` has none, and the write
+  generates another one. Pass an `id` to know it beforehand.
 - Every other write tool refuses `dry_run=true` instead of ignoring it.
+  `create_flow` and `import_flow` are among them, because Node-RED assigns the
+  id of a new tab.
 - In read-only mode these tools are not available, not even for a dry run.
 
 ### Deleting a subflow definition

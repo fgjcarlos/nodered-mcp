@@ -242,6 +242,9 @@ func (c *Client) DeleteFlow(ctx context.Context, id string) error {
 	if err := checkFlowDeletion(id); err != nil {
 		return err
 	}
+	if dry, err := c.recordWrite(ctx, withoutTab(id)); dry {
+		return err
+	}
 	if _, err := c.snapshotFlows(ctx); err != nil {
 		return err
 	}
@@ -346,6 +349,9 @@ func (c *Client) restoreFlowsLocked(ctx context.Context, arr []json.RawMessage) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, SettingsStateTimeout)
 	defer cancel()
+	if dry, err := c.recordWrite(ctx, replaceAll(arr)); dry {
+		return err
+	}
 	if _, err := c.snapshotFlows(ctx); err != nil {
 		return err
 	}

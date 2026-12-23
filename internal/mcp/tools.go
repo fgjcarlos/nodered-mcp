@@ -185,6 +185,7 @@ func (s *Server) registerTools() {
 			mcp.Description(`The node as a JSON object, e.g. {"id":"n7","type":"debug","z":"tabA","wires":[]}. A JSON-encoded string is also accepted.`),
 			mcp.AdditionalProperties(true),
 		),
+		withDryRun(),
 	)
 	s.addWriteTool(addNode, s.handleAddNode)
 
@@ -211,6 +212,7 @@ func (s *Server) registerTools() {
 			mcp.Description("The node to change (from search_flows or get_flow).")),
 		mcp.WithString("properties", mcp.Required(),
 			mcp.Description(`A JSON object of properties to merge, e.g. {"topic":"home/new","qos":"2"}.`)),
+		withDryRun(),
 	)
 	s.addWriteTool(updateNode, s.handleUpdateNode)
 
@@ -230,6 +232,7 @@ func (s *Server) registerTools() {
 			mcp.Description("The flow tab that owns the node.")),
 		mcp.WithString("node_id", mcp.Required(),
 			mcp.Description("The node to remove.")),
+		withDryRun(),
 	)
 	s.addWriteTool(deleteNode, s.handleDeleteNode)
 
@@ -261,6 +264,7 @@ func (s *Server) registerTools() {
 			mcp.Description("The target node, which will receive the messages.")),
 		mcp.WithNumber("port",
 			mcp.Description("Output port index on the source, a whole number from 0 to 999. Default 0, which is the only port most nodes have.")),
+		withDryRun(),
 	)
 	s.addWriteTool(connectNodes, s.handleConnectNodes)
 
@@ -324,6 +328,7 @@ func (s *Server) registerTools() {
 				"write; restore_backup recovers the flow structure only. "+backupRecoveryWarning,
 		),
 		flowTabIDArgs("The flow tab ID to disable (as shown by list_flows). It must be a single path segment: no /, \\, or %, and not . or .."),
+		withDryRun(),
 	)
 	s.addWriteTool(disableFlow, s.handleDisableFlow)
 
@@ -336,6 +341,7 @@ func (s *Server) registerTools() {
 				"write; restore_backup recovers the flow structure only. "+backupRecoveryWarning,
 		),
 		flowTabIDArgs("The flow tab ID to enable (as shown by list_flows). It must be a single path segment: no /, \\, or %, and not . or .."),
+		withDryRun(),
 	)
 	s.addWriteTool(enableFlow, s.handleEnableFlow)
 
@@ -397,6 +403,7 @@ func (s *Server) registerTools() {
 		),
 		mcp.WithString("subflow", mcp.Required(),
 			mcp.Description("The subflow definition as a JSON object or JSON-encoded string.")),
+		withDryRun(),
 	)
 	s.addWriteTool(createSubflow, s.handleCreateSubflow)
 
@@ -429,6 +436,7 @@ func (s *Server) registerTools() {
 			mcp.Description("The replacement subflow definition as a JSON object or JSON-encoded string. The id field must match the path id.")),
 		mcp.WithBoolean("prune_wires",
 			mcp.Description("Set to true to remove the wires that sit on outputs the new definition no longer has. Without it such an update is refused with the list of instances that would lose a wire, and nothing is written.")),
+		withDryRun(),
 	)
 	s.addWriteTool(updateSubflow, s.handleUpdateSubflow)
 
@@ -449,6 +457,7 @@ func (s *Server) registerTools() {
 		),
 		mcp.WithString("id", mcp.Required(),
 			mcp.Description("The subflow definition ID to remove.")),
+		withDryRun(),
 	)
 	s.addWriteTool(deleteSubflow, s.handleDeleteSubflow)
 
@@ -476,6 +485,7 @@ func (s *Server) registerTools() {
 			mcp.Description("Optional instance overrides, e.g. {\"id\":\"inst1\",\"name\":\"first\",\"x\":200,\"y\":100,\"wires\":[[\"n2\"]],\"env\":[{\"name\":\"foo\",\"value\":\"bar\"}]}. A JSON-encoded string is also accepted."),
 			mcp.AdditionalProperties(true),
 		),
+		withDryRun(),
 	)
 	s.addWriteTool(instantiateSubflow, s.handleInstantiateSubflow)
 

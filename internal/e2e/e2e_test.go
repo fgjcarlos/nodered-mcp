@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,23 +208,53 @@ func testDryRun(t *testing.T, s *session) {
 			{"id":"e2e-group","type":"group","z":"e2e-tab2","name":"g","style":{},"nodes":["e2e-other"],"x":14,"y":19,"w":200,"h":82},
 			{"id":"e2e-other","type":"comment","z":"e2e-tab2","g":"e2e-group","name":"c","info":"","x":100,"y":60,"wires":[]}
 		]`}},
+		{"add_node", map[string]any{"flow_id": s.tab, "node": map[string]any{"id": "e2e-more", "type": "debug", "name": "", "x": 100, "y": 300, "wires": []any{}}}},
+		{"update_node", map[string]any{"flow_id": s.tab, "node_id": "e2e-more", "properties": `{"name":"more"}`}},
+		{"create_subflow", map[string]any{"subflow": dryRunSubflow("e2e-split", 2)}},
+		{"create_subflow", map[string]any{"subflow": `{"id":"e2e-outer","type":"subflow","name":"Outer","info":"","in":[],"out":[],"nodes":[
+			{"id":"e2e-nested","type":"subflow:e2e-split","z":"e2e-outer","name":"","x":100,"y":100,"wires":[[],["e2e-outer-debug"]]},
+			{"id":"e2e-outer-debug","type":"debug","z":"e2e-outer","name":"","x":300,"y":100,"wires":[]}
+		]}`}},
+		{"instantiate_subflow", map[string]any{"flow_id": s.tab, "subflow_id": "e2e-split", "params": map[string]any{"id": "e2e-instance", "wires": []any{[]any{}, []any{"e2e-more"}}}}},
+		{"connect_nodes", map[string]any{"flow_id": s.tab, "from_id": "e2e-instance", "port": 0, "to_id": "e2e-new"}},
+		{"update_subflow", map[string]any{"id": "e2e-split", "subflow": dryRunSubflow("e2e-split", 1), "prune_wires": true}},
+		{"delete_node", map[string]any{"flow_id": s.tab, "node_id": "e2e-instance"}},
+		{"delete_subflow", map[string]any{"id": "e2e-outer"}},
+		{"disable_flow", map[string]any{"id": "e2e-tab2"}},
+		{"enable_flow", map[string]any{"id": "e2e-tab2"}},
 		{"delete_flow", map[string]any{"id": "e2e-tab2"}},
 		{"restore_backup", map[string]any{"backup": "latest"}},
 	} {
-		saved := s.call(t, "list_backups", nil)
+		saved := s.backups(t)
 		var preview, change json.RawMessage
 		dryRun := maps.Clone(write.args)
 		dryRun["dry_run"] = true
 		s.callJSON(t, write.tool, dryRun, &preview)
-		if now := s.call(t, "list_backups", nil); now != saved {
-			t.Errorf("the dry run of %s changed the backups: %s, want %s", write.tool, now, saved)
+		if now := s.backups(t); !slices.Equal(now, saved) {
+			t.Errorf("the dry run of %s changed the backups: %v, want %v", write.tool, now, saved)
 		}
 		s.call(t, write.tool, write.args)
-		s.callJSON(t, "diff_flows", map[string]any{"from": "latest"}, &change)
+		// A write that deploys twice saves two backups: compare with the first.
+		first := s.backups(t)[0]
+		for _, name := range s.backups(t) {
+			if slices.Contains(saved, name) {
+				break
+			}
+			first = name
+		}
+		s.callJSON(t, "diff_flows", map[string]any{"from": first}, &change)
 		if string(preview) != string(change) {
 			t.Errorf("%s made\n%s\nand its dry run announced\n%s", write.tool, change, preview)
 		}
 	}
+}
+
+// dryRunSubflow is a definition with one function wired to every output.
+func dryRunSubflow(id string, outputs int) string {
+	out := strings.Repeat(`,{"x":300,"y":80,"wires":[{"id":"`+id+`-fn","port":0}]}`, outputs)[1:]
+	return `{"id":"` + id + `","type":"subflow","name":"Split","info":"","in":[{"x":50,"y":80,"wires":[{"id":"` + id + `-fn"}]}],"out":[` + out + `],"nodes":[
+		{"id":"` + id + `-fn","type":"function","z":"` + id + `","name":"","func":"return msg;","outputs":1,"x":150,"y":80,"wires":[[]]}
+	]}`
 }
 
 // session is one MCP server connected to one Node-RED.
@@ -285,6 +316,20 @@ func (s *session) waitDebugStream(t *testing.T) {
 	s.waitFor(t, "get_debug_messages", nil, func(text string) bool {
 		return strings.HasPrefix(text, "Connected to the debug stream")
 	})
+}
+
+// backups returns the backup names, the newest first.
+func (s *session) backups(t *testing.T) []string {
+	t.Helper()
+	var list []struct {
+		Name string `json:"name"`
+	}
+	s.callJSON(t, "list_backups", nil, &list)
+	names := make([]string, 0, len(list))
+	for _, b := range list {
+		names = append(names, b.Name)
+	}
+	return names
 }
 
 func (s *session) tabID(t *testing.T, label string) string {

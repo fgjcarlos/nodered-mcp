@@ -347,22 +347,22 @@ y `get_context` y `set_context` siguen usando `id` para los ámbitos de flujo y 
 | `update_flow` | `GET /flows` + `POST /flows` | write | Reescritura completa; prefiere las herramientas granulares; la pestaña escrita se juzga en el contexto de la configuración completa; acepta [`dry_run`](#simular-una-escritura) |
 | `delete_flow` | `DELETE /flow/:id` | write | Acepta [`dry_run`](#simular-una-escritura) |
 | `set_flows` | `POST /flows` | write | Despliegue completo, el más destructivo; `force=true` omite solo la validación de referencias estructurales; la sintaxis del JavaScript de los nodos function siempre se comprueba; acepta [`dry_run`](#simular-una-escritura) |
-| `add_node` | `GET /flows` + `POST /flows` | write | Confirma si se conservaron las conexiones de salida suministradas; sugiere `connect_nodes` solo cuando no hay conexiones de salida |
-| `update_node` | `GET /flows` + `POST /flows` | write | Combina propiedades; rechaza referencias rotas e indica qué puertos de salida eliminados todavía tienen conexiones |
-| `delete_node` | `GET /flows` + `POST /flows` | write | Limpia los cables, enlaces, grupos y scope |
-| `connect_nodes` | `GET /flows` + `POST /flows` | write | Rechaza un puerto igual o superior al número de salidas del origen (`outputs` de function y trigger, reglas de switch), un `port` que no sea un número entero de 0 a 999, y una conexión desde un nodo sin salidas (debug, http response, link out, mqtt out), hacia uno sin entradas (inject, catch, status, link in) o que toque un nodo de configuración, nombrando el nodo y el motivo; una conexión que ya existe se responde como ya conectada, sin despliegue ni copia de seguridad |
+| `add_node` | `GET /flows` + `POST /flows` | write | Confirma si se conservaron las conexiones de salida suministradas; sugiere `connect_nodes` solo cuando no hay conexiones de salida; acepta [`dry_run`](#simular-una-escritura) |
+| `update_node` | `GET /flows` + `POST /flows` | write | Combina propiedades; rechaza referencias rotas e indica qué puertos de salida eliminados todavía tienen conexiones; acepta [`dry_run`](#simular-una-escritura) |
+| `delete_node` | `GET /flows` + `POST /flows` | write | Limpia los cables, enlaces, grupos y scope; acepta [`dry_run`](#simular-una-escritura) |
+| `connect_nodes` | `GET /flows` + `POST /flows` | write | Rechaza un puerto igual o superior al número de salidas del origen (`outputs` de function y trigger, reglas de switch), un `port` que no sea un número entero de 0 a 999, y una conexión desde un nodo sin salidas (debug, http response, link out, mqtt out), hacia uno sin entradas (inject, catch, status, link in) o que toque un nodo de configuración, nombrando el nodo y el motivo; una conexión que ya existe se responde como ya conectada, sin despliegue ni copia de seguridad; acepta [`dry_run`](#simular-una-escritura) |
 | `validate_flow` | local | read | Comprobaciones en seco (dry-run) de estructura y de sintaxis del JavaScript de nodos function, más advertencias consultivas para ciertos nodos del núcleo. El parámetro opcional `mode="create"` ignora la pertenencia provisional del `z` de los nodos en un documento de pestaña; `mode="update"` la comprueba frente a `id` (o al id superior del documento). Si no se proporciona ninguno de los dos, el modo de actualización rechaza explícitamente la solicitud. Sin `mode`, se mantienen las comprobaciones actuales. El modo no afecta a los arrays planos: se juzgan como hasta ahora. `func`, `initialize` y `finalize` se analizan como cuerpos de función asíncrona; los problemas de sintaxis indican el nodo, el campo y la ubicación. Un array plano se juzga como un todo: ids únicos entre pestañas, subflujos y nodos de configuración, un tipo en cada entrada y un propietario (pestaña o subflujo) para cada nodo y grupo. Una instancia de un subflujo que no está en la carga útil no es un problema estructural. Una conexión desde un nodo sin salidas, hacia uno sin entradas o que toca un nodo de configuración se notifica como `impossible_wire`, un problema estructural, tanto en el documento de la pestaña como en el array plano |
-| `disable_flow` | `GET /flows` + `POST /flows` | write | |
-| `enable_flow` | `GET /flows` + `POST /flows` | write | |
+| `disable_flow` | `GET /flows` + `POST /flows` | write | Acepta [`dry_run`](#simular-una-escritura) |
+| `enable_flow` | `GET /flows` + `POST /flows` | write | Acepta [`dry_run`](#simular-una-escritura) |
 | `inject_node` | `POST /inject/:id` | action | Excluida de `--read-only`; mensaje opcional. `msg` sustituye el mensaje entero; `payload` está obsoleto y solo define `msg.payload` (antes sustituía el mensaje entero), y `msg` gana cuando se pasan los dos |
 | `export_flow` | `GET /flows` | read | Formato de portapapeles del editor: un array plano con la pestaña (`"type":"tab"`) primero, luego sus nodos, y los nodos de configuración globales y las definiciones de subflujo que usan (de forma transitiva) |
 | `import_flow` | `GET /flows` + `POST /flow` | write | Toma el portapapeles plano del editor (exactamente un elemento `tab`; la forma anidada `[{...tab, nodes}]` todavía se acepta). Los ids se conservan salvo que ya exista alguno en la instancia; entonces todos los ids de nodo de la copia se vuelven a generar y se reescriben sus conexiones y referencias. Los subflujos que la instancia tiene se reutilizan; un nodo de configuración global se reutiliza solo cuando la instancia lo tiene como nodo de configuración global del mismo tipo; en caso contrario se crea con ámbito en la nueva pestaña (con un id regenerado cuando su id ya está en uso); un subflujo ausente se rechaza (créalo antes con `create_subflow`). Un elemento con coordenadas de lienzo (`x`/`y`) pero sin `z` se rechaza. La política de tipos de nodo juzga cada elemento del portapapeles antes de contactar con el runtime, incluidos los miembros de las definiciones de subflujo y los nodos de configuración globales que acaban reutilizándose, ya que una instancia de un subflujo reutilizado ejecuta los miembros que tiene la instancia. Una ruta `http in` (método + url, con `/` inicial añadida como hace Node-RED) de la copia que un nodo `http in` habilitado en una pestaña habilitada ya sirve se importa igualmente, y el resultado nombra la ruta, ese nodo y su pestaña. Node-RED elimina todas las entradas de manejador registradas para una ruta cuando se cierra un nodo que la sirve, así que eliminar la copia puede dejar la ruta original sin responder hasta que se vuelva a desplegar su pestaña (`disable_flow` + `enable_flow`, o cualquier despliegue de esa pestaña) |
 | `list_subflows` | `GET /flow/global` | read | El JSON se devuelve sin escapado HTML, así que un `>` en una regla o en el cuerpo de una función se lee tal cual en lugar de `\u003e` |
 | `get_subflow` | `GET /flow/global` | read | |
-| `create_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición |
-| `update_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición; si una instancia queda cableada a una salida eliminada se listan las instancias y se rechaza, o se recortan con `prune_wires` |
-| `delete_subflow` | `PUT /flow/global` | write | Rechaza mientras la definición siga instanciada |
-| `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` no puede tener más puertos que salidas tiene el subflujo |
+| `create_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición; acepta [`dry_run`](#simular-una-escritura) |
+| `update_subflow` | `PUT /flow/global` | write | Primero se valida la topología de la definición; si una instancia queda cableada a una salida eliminada se listan las instancias y se rechaza, o se recortan con `prune_wires`; acepta [`dry_run`](#simular-una-escritura) |
+| `delete_subflow` | `PUT /flow/global` | write | Rechaza mientras la definición siga instanciada; acepta [`dry_run`](#simular-una-escritura) |
+| `instantiate_subflow` | `GET /flows` + `POST /flows` | write | `wires` no puede tener más puertos que salidas tiene el subflujo; acepta [`dry_run`](#simular-una-escritura) |
 
 `GET /flow/global` añade `_users` (referencias de ejecución) a los nodos de
 configuración globales, incluso si no se usan. Reenviar ese campo en
@@ -372,10 +372,17 @@ los flujos activos como en las copias de seguridad anteriores.
 
 ### Simular una escritura
 
-`update_flow`, `delete_flow`, `set_flows` y `restore_backup` aceptan
-`dry_run=true`. La herramienta informa entonces de lo que cambiaría, en el
-formato de [`diff_flows`](#leer-una-comparación), y no cambia nada: solo lee de
-Node-RED y no guarda ninguna copia de seguridad.
+Estas herramientas aceptan `dry_run=true`:
+
+- pestañas y configuraciones completas: `update_flow`, `delete_flow`,
+  `enable_flow`, `disable_flow`, `set_flows` y `restore_backup`;
+- un nodo: `add_node`, `update_node`, `delete_node` y `connect_nodes`;
+- subflujos: `create_subflow`, `update_subflow`, `delete_subflow` e
+  `instantiate_subflow`.
+
+La herramienta informa entonces de lo que cambiaría, en el formato de
+[`diff_flows`](#leer-una-comparación), y no cambia nada: solo lee de Node-RED y
+no guarda ninguna copia de seguridad.
 
 - La simulación hace las mismas comprobaciones que la escritura. Si la
   rechazan, devuelve el mismo error. `force=true` omite las mismas
@@ -387,8 +394,13 @@ Node-RED y no guarda ninguna copia de seguridad.
 - Si el documento lleva `credentials`, la respuesta las marca como `hidden` y
   nunca muestra sus valores. Node-RED no devuelve las actuales, así que la
   respuesta no puede decir si cambiarían.
+- `update_subflow` con `prune_wires=true` muestra también las instancias que
+  perderían cables, en todas las pestañas y definiciones que usan el subflujo.
+- `instantiate_subflow` genera un id cuando `params` no lleva ninguno, y la
+  escritura genera otro. Indica un `id` para conocerlo de antemano.
 - Las demás herramientas de escritura rechazan `dry_run=true` en vez de
-  ignorarlo.
+  ignorarlo. Entre ellas están `create_flow` e `import_flow`, porque el id de
+  una pestaña nueva lo asigna Node-RED.
 - En modo de solo lectura estas herramientas no están disponibles, tampoco para
   simular.
 
