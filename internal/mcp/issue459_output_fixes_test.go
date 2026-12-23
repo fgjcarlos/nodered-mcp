@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -130,27 +131,36 @@ func keysOfSchema(m map[string]any) []string {
 	return out
 }
 
-// Issue #459/S2: every debug message carries its own time. Node-RED's message
-// timestamp wins when the flow put one on the message; otherwise the arrival
-// time recorded for that message is used, and the oldest-first order holds.
-func TestIssue459_DebugMessagesCarryTheirOwnTimestamp(t *testing.T) {
-	timestamps := []string{"2026-11-26T10:00:00Z", "2026-11-26T10:00:05Z"}
-	frame := `[
-		{"topic":"debug","data":{"msg":{"payload":1,"timestamp":"2026-11-26T10:00:00Z"}}},
-		{"topic":"debug","data":{"msg":{"payload":2,"timestamp":"2026-11-26T10:00:05Z"}}},
-		{"topic":"debug","data":{"msg":{"payload":3}}}
+// Issue #459/S2 and #509: every debug message carries its own arrival time, so
+// the receivedAt of the last message seen works as the next since. A timestamp
+// that the flow put on the message stays in the data and never replaces it.
+func TestDebugMessages_ReceivedAtIsArrivalTime(t *testing.T) {
+	// Node-RED sends an object as a JSON string. A node that publishes to the
+	// debug topic by itself can send the object as is.
+	first := `[
+		{"topic":"debug","data":{"id":"d1","msg":"{\"payload\":1,\"timestamp\":\"2020-01-01T00:00:00Z\"}","format":"Object"}},
+		{"topic":"debug","data":{"id":"d1","msg":{"payload":2,"timestamp":"2020-01-01T00:00:00Z"}}},
+		{"topic":"debug","data":{"id":"d1","timestamp":4102444800000,"msg":"3","format":"number"}}
 	]`
+	second := `[{"topic":"debug","data":{"id":"d1","msg":"{\"payload\":4,\"timestamp\":\"2020-01-01T00:00:00Z\"}","format":"Object"}}]`
 
+	sendSecond := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		if _, _, err := conn.Read(r.Context()); err != nil { // the subscribe frame
 			return
 		}
-		_ = conn.Write(r.Context(), websocket.MessageText, []byte(frame))
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte(first))
+		select {
+		case <-sendSecond:
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte(second))
+		case <-r.Context().Done():
+			return
+		}
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
@@ -165,59 +175,75 @@ func TestIssue459_DebugMessagesCarryTheirOwnTimestamp(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	start := time.Now().Add(-time.Second)
 	go tail.Run(ctx)
-
 	s := &Server{nrClient: c, debugStream: true, debugTail: tail}
 
-	// Poll the tool itself (not the tail's storage) until the batch lands.
+	batch := waitDebugMessages(t, s, "", 3)
+	for i, m := range batch {
+		if m.ReceivedAt.Before(start) || m.ReceivedAt.After(time.Now().Add(time.Second)) {
+			t.Errorf("message %d receivedAt = %v, want its arrival time", i+1, m.ReceivedAt)
+		}
+	}
+	// Oldest first, with the flow's own timestamp still readable.
+	for i, want := range []string{`payload\":1`, `"payload":2`, `"msg":"3"`} {
+		var data bytes.Buffer
+		if err := json.Compact(&data, batch[i].Data); err != nil {
+			t.Fatalf("message %d: %v", i+1, err)
+		}
+		if !strings.Contains(data.String(), want) {
+			t.Errorf("message %d = %s, want it to carry %s", i+1, data.String(), want)
+		}
+	}
+	if !strings.Contains(string(batch[0].Data), "2020-01-01T00:00:00Z") {
+		t.Errorf("message 1 lost the flow's timestamp: %s", batch[0].Data)
+	}
+
+	// The last receivedAt selects exactly what arrived afterwards. The pause
+	// keeps the two apart on systems with a coarse clock.
+	time.Sleep(50 * time.Millisecond)
+	close(sendSecond)
+	next := waitDebugMessages(t, s, batch[2].ReceivedAt.Format(time.RFC3339Nano), 1)
+	if !strings.Contains(string(next[0].Data), `payload\":4`) {
+		t.Errorf("since returned %s, want only the new message", next[0].Data)
+	}
+}
+
+type debugMessageReply struct {
+	ReceivedAt time.Time       `json:"receivedAt"`
+	Data       json.RawMessage `json:"data"`
+}
+
+// waitDebugMessages polls get_debug_messages until it returns want messages.
+func waitDebugMessages(t *testing.T, s *Server, since string, want int) []debugMessageReply {
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	if since != "" {
+		req.Params.Arguments = map[string]any{"since": since}
+	}
+	header := fmt.Sprintf("%d debug message(s)", want)
 	deadline := time.Now().Add(5 * time.Second)
 	var text string
-	for {
-		res, err := s.handleGetDebugMessages(context.Background(), mcp.CallToolRequest{})
+	for !strings.HasPrefix(text, header) {
+		if time.Now().After(deadline) {
+			t.Fatalf("want %d messages, last reply: %q", want, text)
+		}
+		time.Sleep(10 * time.Millisecond)
+		res, err := s.handleGetDebugMessages(context.Background(), req)
 		if err != nil {
 			t.Fatalf("handleGetDebugMessages: %v", err)
 		}
 		text = res.Content[0].(mcp.TextContent).Text
-		if strings.Contains(text, "3 debug message(s)") || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(text, "3 debug message(s)") {
-		t.Fatalf("the batch never arrived: %q", text)
-	}
-
-	var messages []struct {
-		ReceivedAt time.Time       `json:"receivedAt"`
-		Data       json.RawMessage `json:"data"`
-	}
-	start := strings.Index(text, "```json\n")
-	end := strings.LastIndex(text, "\n```")
-	if start < 0 || end < 0 {
+	_, block, found := strings.Cut(text, "```json\n")
+	if !found {
 		t.Fatalf("no JSON block in the reply: %q", text)
 	}
-	if err := json.Unmarshal([]byte(text[start+len("```json\n"):end]), &messages); err != nil {
+	var messages []debugMessageReply
+	if err := json.Unmarshal([]byte(strings.TrimSuffix(block, "\n```")), &messages); err != nil {
 		t.Fatalf("decoding the debug messages: %v", err)
 	}
-	if len(messages) != 3 {
-		t.Fatalf("got %d messages, want 3", len(messages))
-	}
-	for i, want := range timestamps {
-		if got := messages[i].ReceivedAt.UTC().Format(time.RFC3339); got != want {
-			t.Errorf("message %d receivedAt = %s, want the message's own timestamp %s", i, got, want)
-		}
-	}
-	// The third message carried no timestamp of its own: it keeps its arrival
-	// time, which is recent rather than zero.
-	if messages[2].ReceivedAt.IsZero() || time.Since(messages[2].ReceivedAt) > time.Minute {
-		t.Errorf("message 3 receivedAt = %v, want its arrival time", messages[2].ReceivedAt)
-	}
-	// Oldest first: the payloads keep the order they arrived in.
-	for i, want := range []string{`"payload": 1`, `"payload": 2`, `"payload": 3`} {
-		if !strings.Contains(string(messages[i].Data), want) {
-			t.Errorf("message %d = %s, want it to carry %s", i, messages[i].Data, want)
-		}
-	}
+	return messages
 }
 
 // Issue #459/S3: group, comment and tab nodes never publish a runtime status,

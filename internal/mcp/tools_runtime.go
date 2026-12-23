@@ -54,16 +54,6 @@ func (s *Server) handleGetDebugMessages(_ context.Context, req mcp.CallToolReque
 
 	snap := s.debugTail.Snapshot(limit, since)
 
-	// Issue #459: one frame can deliver a batch of messages, so the arrival
-	// time tells the caller little about each one. When the flow stamped the
-	// message itself, that is the message's own time; otherwise the arrival
-	// time recorded for that message stands. The order is untouched.
-	for i := range snap.Messages {
-		if ts, ok := debugMessageTime(snap.Messages[i].Data); ok {
-			snap.Messages[i].ReceivedAt = ts
-		}
-	}
-
 	// An empty result has several very different causes, and guessing wrong
 	// sends the model off debugging the wrong thing. Name the actual one.
 	if len(snap.Messages) == 0 {
@@ -112,42 +102,6 @@ func (s *Server) handleGetDebugMessages(_ context.Context, req mcp.CallToolReque
 		header += " Warning: the debug stream is currently disconnected, so this may be stale."
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("%s\n\n```json\n%s\n```", header, string(out))), nil
-}
-
-// debugMessageTime reads a debug message's own timestamp when its payload
-// carries one: a flow that stamps msg.timestamp, either as RFC 3339 text or as
-// epoch milliseconds. The /comms debug envelope nests the message under "msg";
-// a payload that is the message itself is accepted too.
-func debugMessageTime(data json.RawMessage) (time.Time, bool) {
-	var envelope struct {
-		Timestamp json.RawMessage `json:"timestamp"`
-		Msg       struct {
-			Timestamp json.RawMessage `json:"timestamp"`
-		} `json:"msg"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return time.Time{}, false
-	}
-	if ts, ok := parseMessageTimestamp(envelope.Timestamp); ok {
-		return ts, true
-	}
-	return parseMessageTimestamp(envelope.Msg.Timestamp)
-}
-
-func parseMessageTimestamp(raw json.RawMessage) (time.Time, bool) {
-	if len(raw) == 0 {
-		return time.Time{}, false
-	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
-		ts, err := time.Parse(time.RFC3339, text)
-		return ts, err == nil
-	}
-	var millis int64
-	if err := json.Unmarshal(raw, &millis); err == nil && millis > 0 {
-		return time.UnixMilli(millis).UTC(), true
-	}
-	return time.Time{}, false
 }
 
 // handleGetRuntimeLogs reads the Node-RED runtime log (issue #51).

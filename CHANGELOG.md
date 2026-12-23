@@ -14,6 +14,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `403 Forbidden: invalid Host header`. Without authentication they are still
   rejected, as protection against DNS rebinding. The proxy setup is now
   documented (#508).
+- The `receivedAt` of `get_debug_messages` is always the arrival time, so it
+  works as the next `since`. The documentation said that a `msg.timestamp`
+  set by the flow replaced it, which never happened with the messages of
+  Node-RED's debug nodes. That timestamp is in `data` (#509).
 
 ## [0.11.1] - 2026-12-23
 
