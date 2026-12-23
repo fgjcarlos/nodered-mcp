@@ -134,6 +134,10 @@ reaplicación de un despliegue rechazado que describe la sección
 [Ediciones concurrentes](#ediciones-concurrentes), que prueba que no se aplicó
 nada.
 
+La [simulación](#simular-una-escritura) de una herramienta de escritura solo
+lee, así que se reintenta como una herramienta de lectura, con un máximo de 15
+segundos en total.
+
 ### Ediciones concurrentes
 
 Las herramientas granulares (`add_node`, `update_node`, `delete_node`,
@@ -340,9 +344,9 @@ y `get_context` y `set_context` siguen usando `id` para los ámbitos de flujo y 
 | `search_flows` | `GET /flows` | read | |
 | `get_flow` | `GET /flow/:id` | read | Una pestaña de más de 200 nodos necesita `force=true` ([configurable](configuration.md#comportamiento-del-servidor)) |
 | `create_flow` | `POST /flow` | write | |
-| `update_flow` | `GET /flows` + `POST /flows` | write | Reescritura completa; prefiere las herramientas granulares; la pestaña escrita se juzga en el contexto de la configuración completa |
-| `delete_flow` | `DELETE /flow/:id` | write | |
-| `set_flows` | `POST /flows` | write | Despliegue completo, el más destructivo; `force=true` omite solo la validación de referencias estructurales; la sintaxis del JavaScript de los nodos function siempre se comprueba |
+| `update_flow` | `GET /flows` + `POST /flows` | write | Reescritura completa; prefiere las herramientas granulares; la pestaña escrita se juzga en el contexto de la configuración completa; acepta [`dry_run`](#simular-una-escritura) |
+| `delete_flow` | `DELETE /flow/:id` | write | Acepta [`dry_run`](#simular-una-escritura) |
+| `set_flows` | `POST /flows` | write | Despliegue completo, el más destructivo; `force=true` omite solo la validación de referencias estructurales; la sintaxis del JavaScript de los nodos function siempre se comprueba; acepta [`dry_run`](#simular-una-escritura) |
 | `add_node` | `GET /flows` + `POST /flows` | write | Confirma si se conservaron las conexiones de salida suministradas; sugiere `connect_nodes` solo cuando no hay conexiones de salida |
 | `update_node` | `GET /flows` + `POST /flows` | write | Combina propiedades; rechaza referencias rotas e indica qué puertos de salida eliminados todavía tienen conexiones |
 | `delete_node` | `GET /flows` + `POST /flows` | write | Limpia los cables, enlaces, grupos y scope |
@@ -365,6 +369,28 @@ configuración globales, incluso si no se usan. Reenviar ese campo en
 `PUT /flow/global` puede guardarlo en `flows.json`. Las escrituras de subflujos
 por ese endpoint omiten `_users` de esos nodos; `diff_flows` lo ignora tanto en
 los flujos activos como en las copias de seguridad anteriores.
+
+### Simular una escritura
+
+`update_flow`, `delete_flow`, `set_flows` y `restore_backup` aceptan
+`dry_run=true`. La herramienta informa entonces de lo que cambiaría, en el
+formato de [`diff_flows`](#leer-una-comparación), y no cambia nada: solo lee de
+Node-RED y no guarda ninguna copia de seguridad.
+
+- La simulación hace las mismas comprobaciones que la escritura. Si la
+  rechazan, devuelve el mismo error. `force=true` omite las mismas
+  comprobaciones en ambas.
+- La configuración activa puede cambiar entre la simulación y la escritura, y
+  entonces el resultado puede ser distinto. La simulación tampoco puede prever
+  un fallo de la propia escritura, como un directorio de copias de seguridad
+  sin permiso de escritura.
+- Si el documento lleva `credentials`, la respuesta las marca como `hidden` y
+  nunca muestra sus valores. Node-RED no devuelve las actuales, así que la
+  respuesta no puede decir si cambiarían.
+- Las demás herramientas de escritura rechazan `dry_run=true` en vez de
+  ignorarlo.
+- En modo de solo lectura estas herramientas no están disponibles, tampoco para
+  simular.
 
 ### Eliminar la definición de un subflujo
 
@@ -587,7 +613,7 @@ Ejemplos de peticiones:
 | `set_flows_state` | `POST /flows/state` | write | Requiere `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
 | `diff_flows` | local + `GET /flows` | read | Lista las propiedades que cambiaron en cada nodo, consulta [Leer una comparación](#leer-una-comparación). Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
-| `restore_backup` | `POST /flows` | write | Primero se valida estructuralmente la copia de seguridad; `force=true` omite solo las comprobaciones estructurales, no la validación de sintaxis de funciones |
+| `restore_backup` | `POST /flows` | write | Primero se valida estructuralmente la copia de seguridad; `force=true` omite solo las comprobaciones estructurales, no la validación de sintaxis de funciones; acepta [`dry_run`](#simular-una-escritura) |
 
 ### Leer una comparación
 

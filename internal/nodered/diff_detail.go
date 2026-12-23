@@ -36,6 +36,8 @@ type PropertyChange struct {
 	Line int `json:"line,omitempty"`
 	// More says that the difference goes on after the excerpt.
 	More bool `json:"more,omitempty"`
+	// Hidden marks credentials, whose values are never reported.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // LimitDetail keeps the properties of the first changed objects, up to maxNodes
@@ -101,6 +103,11 @@ func changedProperties(a, b map[string]any) []string {
 }
 
 func describeProperty(name string, before, after json.RawMessage) PropertyChange {
+	// Node-RED never returns credentials, but a document about to be
+	// deployed can carry them.
+	if name == "credentials" {
+		return PropertyChange{Name: name, Hidden: true}
+	}
 	oldText, oldIsText := valueText(before)
 	newText, newIsText := valueText(after)
 	if len(oldText) <= diffValueLimit && len(newText) <= diffValueLimit {

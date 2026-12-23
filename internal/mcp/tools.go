@@ -160,6 +160,7 @@ func (s *Server) registerTools() {
 		flowTabIDArgs("The flow tab ID to replace."),
 		mcp.WithString("flow", mcp.Required(),
 			mcp.Description("The complete new flow document as a JSON string.")),
+		withDryRun(),
 	)
 	s.addWriteTool(updateFlow, s.handleUpdateFlow)
 
@@ -271,6 +272,7 @@ func (s *Server) registerTools() {
 				"write; restore_backup recovers the flow structure only. "+backupRecoveryWarning,
 		),
 		flowTabIDArgs("The flow tab ID to delete."),
+		withDryRun(),
 	)
 	s.addWriteTool(deleteFlow, s.handleDeleteFlow)
 
@@ -642,6 +644,7 @@ func (s *Server) registerTools() {
 			mcp.Description("Backup filename (from list_backups), or \"latest\".")),
 		mcp.WithBoolean("force",
 			mcp.Description("Set to true to restore the backup without validating its structural references. Function-node JavaScript syntax is still validated. Use it only for a backup that no longer validates and that you know is worth restoring.")),
+		withDryRun(),
 	)
 	s.addWriteTool(restoreBackup, s.handleRestoreBackup)
 
@@ -850,6 +853,7 @@ func (s *Server) registerTools() {
 			mcp.Description("A JSON array of flow objects (the same shape returned by list_flows).")),
 		mcp.WithBoolean("force",
 			mcp.Description("Set to true to deploy without validating structural references. Function-node JavaScript syntax is still validated. Use it only for a configuration that the guard refuses and that you know is worth deploying.")),
+		withDryRun(),
 	)
 	s.addWriteTool(setFlows, s.handleSetFlows)
 

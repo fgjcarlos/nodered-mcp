@@ -118,13 +118,30 @@ func (c *Client) setFlows(ctx context.Context, flows []json.RawMessage, validate
 		return err
 	}
 	defer release()
+	ctx, cancel := context.WithTimeout(ctx, SettingsStateTimeout)
+	defer cancel()
+	body, err := c.prepareSetFlows(ctx, flows, validate)
+	if err != nil {
+		return err
+	}
+	if _, err := c.snapshotFlows(ctx); err != nil {
+		return err
+	}
+	return c.do(ctx, "POST", "/flows", body, nil, func(r *http.Request) {
+		r.Header.Set("Node-RED-Deployment-Type", "full")
+	})
+}
+
+// prepareSetFlows returns the body of a full deployment, or the reason it must
+// not be sent. It only reads from the runtime.
+func (c *Client) prepareSetFlows(ctx context.Context, flows []json.RawMessage, validate bool) (json.RawMessage, error) {
 	if len(flows) == 0 {
-		return errors.New("flows: at least one element is required")
+		return nil, errors.New("flows: at least one element is required")
 	}
 	// A full deployment replaces the whole configuration, so the policy is
 	// judged on the array before anything is snapshotted or sent.
 	if err := c.deniedNodeTypeInFlows(flows); err != nil {
-		return err
+		return nil, err
 	}
 	// Issue #106: Node-RED accepts a non-empty flows array that contains
 	// zero tab entries (e.g. one orphan inject node) and deploys it,
@@ -137,7 +154,7 @@ func (c *Client) setFlows(ctx context.Context, flows []json.RawMessage, validate
 	// whose JSON was formatted with a space after the colon — and the
 	// refusal named the configuration rather than the formatting.
 	if !hasTabEntry(flows) {
-		return &FlowGuardError{Message: `flows: array must contain at least one element with type "tab"; received only non-tab entries`}
+		return nil, &FlowGuardError{Message: `flows: array must contain at least one element with type "tab"; received only non-tab entries`}
 	}
 	// Issue #334: a full deployment replaces the whole configuration, so
 	// the references of the configuration are checked before anything is
@@ -146,21 +163,6 @@ func (c *Client) setFlows(ctx context.Context, flows []json.RawMessage, validate
 	// all, and an instance of a subflow whose definition is missing are
 	// all refused here instead of being installed. Unchecked recovery
 	// skips those references, but never JavaScript syntax.
-	ctx, cancel := context.WithTimeout(ctx, SettingsStateTimeout)
-	defer cancel()
-	body, err := c.prepareFullDeploy(ctx, flows, validate)
-	if err != nil {
-		return err
-	}
-	if _, err := c.snapshotFlows(ctx); err != nil {
-		return err
-	}
-	return c.do(ctx, "POST", "/flows", json.RawMessage(body), nil, func(r *http.Request) {
-		r.Header.Set("Node-RED-Deployment-Type", "full")
-	})
-}
-
-func (c *Client) prepareFullDeploy(ctx context.Context, flows []json.RawMessage, validate bool) (json.RawMessage, error) {
 	var err error
 	if validate {
 		err = validateEffectiveConfig(flows)

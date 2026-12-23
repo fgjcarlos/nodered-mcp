@@ -194,8 +194,6 @@ func (c *Client) CreateFlow(ctx context.Context, flow RawFlow) (RawFlow, error) 
 // is backed up and deployed with API v2 (fail-closed, no conflict replay).
 //
 // Takes writeMu so concurrent mutations on the same client do not race.
-// Callers that already hold the lock (e.g. editFlow) must call
-// updateFlowLocked instead.
 //
 // The configured node policy is consulted first, so a document carrying a
 // forbidden node type is refused before the runtime is contacted at all.
@@ -205,15 +203,17 @@ func (c *Client) UpdateFlow(ctx context.Context, id string, flow RawFlow) error 
 		return err
 	}
 	defer release()
+	if err := c.checkFlowUpdate(id, flow); err != nil {
+		return err
+	}
+	return c.deployFlowUpdate(ctx, id, flow)
+}
+
+// checkFlowUpdate runs the checks of UpdateFlow that need no request.
+func (c *Client) checkFlowUpdate(id string, flow RawFlow) error {
 	if err := c.deniedNodeType(flow); err != nil {
 		return err
 	}
-	return c.updateFlowLocked(ctx, id, flow)
-}
-
-// updateFlowLocked is UpdateFlow without taking writeMu. Internal helpers
-// that already hold the lock call this; external callers use UpdateFlow.
-func (c *Client) updateFlowLocked(ctx context.Context, id string, flow RawFlow) error {
 	if id == "" {
 		return errors.New("flow id is required")
 	}
@@ -227,10 +227,7 @@ func (c *Client) updateFlowLocked(ctx context.Context, id string, flow RawFlow) 
 	// new tab id on POST and rewrites z to match — so the check lives
 	// here, where the tab id is supplied by the caller, not after the
 	// shared validateFlowWires used by both write paths.
-	if err := validateZRefsInFlow(flow, id); err != nil {
-		return err
-	}
-	return c.deployFlowUpdate(ctx, id, flow)
+	return validateZRefsInFlow(flow, id)
 }
 
 // DeleteFlow removes a flow tab and all its nodes. A backup of the current
@@ -242,16 +239,20 @@ func (c *Client) DeleteFlow(ctx context.Context, id string) error {
 		return err
 	}
 	defer release()
-	if id == "" {
-		return errors.New("flow id is required")
-	}
-	if err := checkPathSegment("flow id", id); err != nil {
+	if err := checkFlowDeletion(id); err != nil {
 		return err
 	}
 	if _, err := c.snapshotFlows(ctx); err != nil {
 		return err
 	}
 	return c.do(ctx, "DELETE", "/flow/"+id, nil, nil)
+}
+
+func checkFlowDeletion(id string) error {
+	if id == "" {
+		return errors.New("flow id is required")
+	}
+	return checkPathSegment("flow id", id)
 }
 
 // RestoreFlows overwrites the ENTIRE flow config with the contents of a
@@ -269,38 +270,7 @@ func (c *Client) DeleteFlow(ctx context.Context, id string) error {
 // A backup taken from a runtime that carried a broken reference is refused
 // here; RestoreFlowsUnchecked is the documented way to install it anyway.
 func (c *Client) RestoreFlows(ctx context.Context, backup RawFlow) error {
-	release, err := c.writeGuard(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	arr := FlowArray(backup)
-	if arr == nil {
-		return errors.New("backup does not contain a recognizable flow array")
-	}
-	// A backup taken before the policy changed can hold a type that is
-	// denied now, and restoring it would reintroduce the exact RCE path
-	// the policy closes. The check happens before the snapshot, so a
-	// rejected restore costs zero runtime requests — and before the
-	// other rules, because a node type that is denied is a more urgent
-	// thing to say than a wire that points nowhere.
-	if err := c.deniedNodeTypeInFlows(arr); err != nil {
-		return err
-	}
-	// Issue #334: the backup is judged as the configuration it would
-	// install, with the same rules a full deployment is judged by — a
-	// backup that carries no tab at all would leave the runtime with no
-	// tabs, exactly as a tab-less deployment would.
-	if len(arr) == 0 {
-		return &FlowGuardError{Message: "backup does not contain any flow entry"}
-	}
-	if !hasTabEntry(arr) {
-		return &FlowGuardError{Message: `backup must contain at least one element with type "tab"; received only non-tab entries`}
-	}
-	if err := validateEffectiveConfig(arr); err != nil {
-		return err
-	}
-	return c.restoreFlowsLocked(ctx, arr)
+	return c.restoreFlows(ctx, backup, true)
 }
 
 // RestoreFlowsUnchecked restores a backup without validating its
@@ -313,34 +283,54 @@ func (c *Client) RestoreFlows(ctx context.Context, backup RawFlow) error {
 // the deployment still carries the usual snapshot, so the state being
 // replaced can be recovered.
 func (c *Client) RestoreFlowsUnchecked(ctx context.Context, backup RawFlow) error {
+	return c.restoreFlows(ctx, backup, false)
+}
+
+func (c *Client) restoreFlows(ctx context.Context, backup RawFlow, validate bool) error {
 	release, err := c.writeGuard(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	arr := FlowArray(backup)
-	if arr == nil {
-		return errors.New("backup does not contain a recognizable flow array")
-	}
-	// The node-type policy is not skipped by the unchecked path: it is a
-	// security policy, not a rule about the references of the backup.
-	if err := c.deniedNodeTypeInFlows(arr); err != nil {
-		return err
-	}
-	// Neither is the tab rule. A backup with no tab at all would leave
-	// the runtime with no tabs — or with nothing at all — and that is
-	// not a reference problem: it is what the deployment would do to the
-	// runtime, and no reference validation can undo it.
-	if len(arr) == 0 {
-		return &FlowGuardError{Message: "backup does not contain any flow entry"}
-	}
-	if !hasTabEntry(arr) {
-		return &FlowGuardError{Message: `backup must contain at least one element with type "tab"; received only non-tab entries`}
-	}
-	if err := validateFunctionSyntaxInFlows(arr); err != nil {
+	arr, err := c.prepareRestore(backup, validate)
+	if err != nil {
 		return err
 	}
 	return c.restoreFlowsLocked(ctx, arr)
+}
+
+// prepareRestore returns the flow array of a backup, or the reason it must not
+// be installed. It sends no request. When validate is false the references of
+// the backup are not checked.
+func (c *Client) prepareRestore(backup RawFlow, validate bool) ([]json.RawMessage, error) {
+	arr := FlowArray(backup)
+	if arr == nil {
+		return nil, errors.New("backup does not contain a recognizable flow array")
+	}
+	// A backup taken before the policy changed can hold a type that is
+	// denied now, and restoring it would reintroduce the exact RCE path
+	// the policy closes. It is a security policy, not a rule about the
+	// references of the backup, so the unchecked path does not skip it. It
+	// comes before the other rules, because a node type that is denied is a
+	// more urgent thing to say than a wire that points nowhere.
+	if err := c.deniedNodeTypeInFlows(arr); err != nil {
+		return nil, err
+	}
+	// Neither is the tab rule skipped. A backup with no tab at all would
+	// leave the runtime with no tabs — or with nothing at all — exactly as a
+	// tab-less deployment would, and no reference validation can undo it.
+	if len(arr) == 0 {
+		return nil, &FlowGuardError{Message: "backup does not contain any flow entry"}
+	}
+	if !hasTabEntry(arr) {
+		return nil, &FlowGuardError{Message: `backup must contain at least one element with type "tab"; received only non-tab entries`}
+	}
+	// Issue #334: the backup is judged as the configuration it would
+	// install, with the same rules a full deployment is judged by.
+	if validate {
+		return arr, validateEffectiveConfig(arr)
+	}
+	return arr, validateFunctionSyntaxInFlows(arr)
 }
 
 // restoreFlowsLocked deploys a flow array as a full configuration. The

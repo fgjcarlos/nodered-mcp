@@ -117,6 +117,9 @@ existing `set_context` retry after an explicit provisioning-related HTTP 404
 is unchanged, and so is the replay of a refused deployment described under
 [Concurrent edits](#concurrent-edits), which proves nothing was applied.
 
+A [dry run](#previewing-a-write) of a write tool only reads, so it is retried
+like a read tool, within 15 seconds in total.
+
 ### Concurrent edits
 
 The granular tools (`add_node`, `update_node`, `delete_node`,
@@ -306,9 +309,9 @@ and `set_context` still use `id` for flow and node scopes.
 | `search_flows` | `GET /flows` | read | |
 | `get_flow` | `GET /flow/:id` | read | A tab with more than 200 nodes needs `force=true` ([configurable](configuration.md#server-behaviour)) |
 | `create_flow` | `POST /flow` | write | |
-| `update_flow` | `GET /flows` + `POST /flows` | write | Full rewrite; prefer the granular tools; the written tab is judged in the context of the whole configuration |
-| `delete_flow` | `DELETE /flow/:id` | write | |
-| `set_flows` | `POST /flows` | write | Full deploy, most destructive; `force=true` skips structural-reference validation only; function-node JavaScript syntax is always checked |
+| `update_flow` | `GET /flows` + `POST /flows` | write | Full rewrite; prefer the granular tools; the written tab is judged in the context of the whole configuration; accepts [`dry_run`](#previewing-a-write) |
+| `delete_flow` | `DELETE /flow/:id` | write | Accepts [`dry_run`](#previewing-a-write) |
+| `set_flows` | `POST /flows` | write | Full deploy, most destructive; `force=true` skips structural-reference validation only; function-node JavaScript syntax is always checked; accepts [`dry_run`](#previewing-a-write) |
 | `add_node` | `GET /flows` + `POST /flows` | write | If another tab owns the requested id, the error identifies that tab; choose a fresh id. Confirms when supplied outgoing wires were kept; suggests `connect_nodes` only when there are no outgoing wires |
 | `update_node` | `GET /flows` + `POST /flows` | write | Merges properties; rejects broken references and lists any removed output ports that still have wires. To move a node, save its configuration, use `delete_node` then `add_node` with the destination tab, and reconnect wires as needed |
 | `delete_node` | `GET /flows` + `POST /flows` | write | Cleans incoming wires, links, groups and scope |
@@ -330,6 +333,24 @@ and `set_context` still use `id` for flow and node scopes.
 including unused nodes. Echoing that field in `PUT /flow/global` can persist it
 in `flows.json`. Subflow writes through that endpoint omit `_users` from those
 nodes; `diff_flows` ignores it in both live flows and older backups.
+
+### Previewing a write
+
+`update_flow`, `delete_flow`, `set_flows` and `restore_backup` accept
+`dry_run=true`. The tool then reports what it would change, in the format of
+[`diff_flows`](#reading-a-diff), and changes nothing: it only reads from
+Node-RED and saves no backup.
+
+- A dry run makes the same checks as the write. If they refuse it, the dry run
+  returns the same error. `force=true` skips the same checks in both.
+- The live configuration can change between the dry run and the write, and then
+  the result can be different. A dry run also cannot foresee a failure of the
+  write itself, such as a backup directory that is not writable.
+- If the document carries `credentials`, the answer marks them `hidden` and
+  never shows their values. Node-RED does not return the current ones, so the
+  answer cannot say whether they would change.
+- Every other write tool refuses `dry_run=true` instead of ignoring it.
+- In read-only mode these tools are not available, not even for a dry run.
 
 ### Deleting a subflow definition
 
@@ -549,7 +570,7 @@ Example requests:
 | `set_flows_state` | `POST /flows/state` | write | Requires `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
 | `diff_flows` | local + `GET /flows` | read | Lists the properties that changed in each node, see [Reading a diff](#reading-a-diff). Ignores runtime `_users` metadata on global config nodes |
-| `restore_backup` | `POST /flows` | write | The backup is structurally validated first; `force=true` skips structural checks only, not function syntax validation |
+| `restore_backup` | `POST /flows` | write | The backup is structurally validated first; `force=true` skips structural checks only, not function syntax validation; accepts [`dry_run`](#previewing-a-write) |
 
 ### Reading a diff
 

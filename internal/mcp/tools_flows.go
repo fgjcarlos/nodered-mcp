@@ -208,7 +208,13 @@ func (s *Server) handleUpdateFlow(ctx context.Context, req mcp.CallToolRequest) 
 	}
 	slog.Debug("tool: update_flow", "id", id)
 
-	if err := s.nrClient.UpdateFlow(ctx, id, flow); err != nil {
+	var diff nodered.FlowsDiff
+	if isDryRun(req) {
+		diff, err = s.nrClient.PreviewUpdateFlow(ctx, id, flow)
+	} else {
+		err = s.nrClient.UpdateFlow(ctx, id, flow)
+	}
+	if err != nil {
 		if res, refused := configValidationResult(err,
 			"Fix the references and update again. The tab you are writing is judged in "+
 				"the context of the whole configuration, because a deployment installs "+
@@ -217,6 +223,9 @@ func (s *Server) handleUpdateFlow(ctx context.Context, req mcp.CallToolRequest) 
 		}
 		slog.Error("update_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
+	}
+	if isDryRun(req) {
+		return dryRunResult(diff, "")
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("Flow %q updated (a backup was taken first).", id)), nil
 }
@@ -369,9 +378,18 @@ func (s *Server) handleDeleteFlow(ctx context.Context, req mcp.CallToolRequest) 
 	}
 	slog.Debug("tool: delete_flow", "id", id)
 
-	if err := s.nrClient.DeleteFlow(ctx, id); err != nil {
+	var diff nodered.FlowsDiff
+	if isDryRun(req) {
+		diff, err = s.nrClient.PreviewDeleteFlow(ctx, id)
+	} else {
+		err = s.nrClient.DeleteFlow(ctx, id)
+	}
+	if err != nil {
 		slog.Error("delete_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
+	}
+	if isDryRun(req) {
+		return dryRunResult(diff, "\n\n"+backupRecoveryNotice)
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("Flow %q deleted (a backup was taken first).", id) + "\n\n" + backupRecoveryNotice), nil
 }
