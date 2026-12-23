@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/fgjcarlos/nodered-mcp/internal/nodered"
 )
 
 // registerResources wires up the read-only resource views of the connected
@@ -14,7 +16,8 @@ func (s *Server) registerResources() {
 	flowsRes := mcp.NewResource(
 		"nodered://flows/current",
 		"Current flows",
-		mcp.WithResourceDescription("The full current set of flows (tabs + nodes) in the connected Node-RED instance."),
+		mcp.WithResourceDescription("The full current set of flows (tabs + nodes) in the connected Node-RED instance. "+
+			"Fails above the configured node limit (default 200); use list_flows or get_flow then."),
 		mcp.WithMIMEType("application/json"),
 	)
 	s.mcpServer.AddResource(flowsRes, s.handleFlowsResource)
@@ -46,6 +49,16 @@ func (s *Server) handleFlowsResource(ctx context.Context, _ mcp.ReadResourceRequ
 	}
 	if len(raw) == 0 {
 		raw = []byte("[]")
+	}
+	// A resource read takes no arguments, so there is no force here: fail and
+	// name the tools that can answer, instead of changing the document's shape.
+	if n := nodered.SummarizeFlows(raw).TotalNodes; n > s.listFlowsFullThreshold {
+		return nil, fmt.Errorf(
+			"the flow configuration has %d nodes, above the limit of %d, and may exhaust the model context: "+
+				"use the list_flows tool for a summary, get_flow for one tab, or list_flows with detail=\"full\" "+
+				"and force=true for everything (MCP_LIST_FLOWS_FULL_THRESHOLD sets the limit)",
+			n, s.listFlowsFullThreshold,
+		)
 	}
 	return []mcp.ResourceContents{
 		mcp.TextResourceContents{

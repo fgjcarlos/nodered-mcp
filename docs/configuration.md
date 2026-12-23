@@ -111,7 +111,7 @@ Log detail, which [transport](glossary.md#transport) to use, and
 | `MCP_TRANSPORT` | `stdio` | `--transport` | `stdio` or `http` |
 | `MCP_READ_ONLY` | `false` | `--read-only` | Register only the 21 read tools, none of the write tools |
 | `MCP_DEBUG_STREAM` | `false` | `--debug-stream` | Open the `/comms` WebSocket at startup to enable the debug stream. **Off by default** because some Node-RED versions crash during the handshake (#17). After enabling it, `get_debug_messages` needs ~3s to start receiving messages |
-| `MCP_LIST_FLOWS_FULL_THRESHOLD` | `200` | — | Node count above which `list_flows` with `detail="full"` refuses to dump the whole configuration unless the caller passes `force=true`. Guards the model's context window on large deployments |
+| `MCP_LIST_FLOWS_FULL_THRESHOLD` | `200` | — | Node count above which `list_flows` with `detail="full"` and `get_flow` return a warning unless the caller passes `force=true`, and the `nodered://flows/current` resource fails. Guards the model's context window on large deployments |
 
 ## HTTP transport
 

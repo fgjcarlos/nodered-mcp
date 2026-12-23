@@ -136,6 +136,28 @@ func SummarizeFlows(raw RawFlow) FlowsOverview {
 	return out
 }
 
+// CountFlowNodes counts the nodes in a single flow document (GET /flow/:id):
+// the tab's own nodes, its config nodes and, for the "global" tab, the nodes
+// inside each subflow. It returns 0 for anything it cannot parse.
+func CountFlowNodes(raw RawFlow) int {
+	var doc struct {
+		Nodes    []json.RawMessage `json:"nodes"`
+		Configs  []json.RawMessage `json:"configs"`
+		Subflows []struct {
+			Nodes   []json.RawMessage `json:"nodes"`
+			Configs []json.RawMessage `json:"configs"`
+		} `json:"subflows"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return 0
+	}
+	total := len(doc.Nodes) + len(doc.Configs)
+	for _, sf := range doc.Subflows {
+		total += len(sf.Nodes) + len(sf.Configs)
+	}
+	return total
+}
+
 // SearchFlows finds nodes matching a free-text query, a node type, or both.
 //
 // The query is matched case-insensitively against each node's raw JSON. That

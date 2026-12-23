@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- `get_flow` and the `nodered://flows/current` resource follow the node limit
+  of `list_flows` (`MCP_LIST_FLOWS_FULL_THRESHOLD`, 200 by default). Above it,
+  `get_flow` returns a warning unless you pass `force=true`, and the resource
+  read fails and names the tools to use instead. Both used to return hundreds
+  of kilobytes with no warning (#510).
+
 ### Fixed
 
 - `set_flows_state` with `stop` answers "stopped", not "stoped" (#511).

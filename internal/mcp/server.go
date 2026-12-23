@@ -76,7 +76,8 @@ type Server struct {
 	denylist func(string) bool
 
 	// listFlowsFullThreshold is the node-count limit for list_flows
-	// detail="full". If the total node count exceeds this value and the
+	// detail="full", get_flow and the nodered://flows/current resource,
+	// which has no force and fails instead (issue #510). If the total node count exceeds this value and the
 	// caller has not passed force=true, the handler returns a warning
 	// instead of the full payload (issue #111).
 	listFlowsFullThreshold int
@@ -135,8 +136,8 @@ type Options struct {
 	// limiter. Off by default — the limiter is the safe choice.
 	HTTPRateDisabled bool
 	// ListFlowsFullThreshold is the maximum node count that
-	// list_flows detail="full" returns without an explicit force=true
-	// override. Zero is treated as the default (200). Issue #111.
+	// list_flows detail="full" and get_flow return without an explicit
+	// force=true override, and that the flows resource returns. Zero is treated as the default (200). Issue #111.
 	ListFlowsFullThreshold int
 }
 

@@ -304,7 +304,7 @@ and `set_context` still use `id` for flow and node scopes.
 |---|---|---|---|
 | `list_flows` | `GET /flows` | read | Summary by default, `detail="full"` opt-in |
 | `search_flows` | `GET /flows` | read | |
-| `get_flow` | `GET /flow/:id` | read | |
+| `get_flow` | `GET /flow/:id` | read | A tab with more than 200 nodes needs `force=true` ([configurable](configuration.md#server-behaviour)) |
 | `create_flow` | `POST /flow` | write | |
 | `update_flow` | `GET /flows` + `POST /flows` | write | Full rewrite; prefer the granular tools; the written tab is judged in the context of the whole configuration |
 | `delete_flow` | `DELETE /flow/:id` | write | |
@@ -580,7 +580,7 @@ can open directly, without calling a tool.
 
 | URI | Description |
 |---|---|
-| `nodered://flows/current` | The full current flow configuration |
+| `nodered://flows/current` | The full current flow configuration. Above 200 nodes ([configurable](configuration.md#server-behaviour)) the read fails and names the tools to use instead |
 | `nodered://settings` | Server settings |
 | `nodered://flows/state` | Runtime state |
 

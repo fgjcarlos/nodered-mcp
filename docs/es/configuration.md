@@ -117,7 +117,7 @@ Nivel de detalle del registro, qué [transporte](glossary.md#transporte) usar y
 | `MCP_TRANSPORT` | `stdio` | `--transport` | `stdio` o `http` |
 | `MCP_READ_ONLY` | `false` | `--read-only` | Registra solo las 21 herramientas de lectura, ninguna de escritura |
 | `MCP_DEBUG_STREAM` | `false` | `--debug-stream` | Abre el WebSocket `/comms` al arrancar para habilitar el flujo de depuración. **Desactivado por defecto** porque algunas versiones de Node-RED fallan durante el handshake (#17). Tras activarlo, `get_debug_messages` tarda ~3 s en empezar a recibir mensajes |
-| `MCP_LIST_FLOWS_FULL_THRESHOLD` | `200` | — | Número de nodos a partir del cual `list_flows` con `detail="full"` se niega a volcar toda la configuración, salvo que quien llama pase `force=true`. Protege la ventana de contexto del modelo en despliegues grandes |
+| `MCP_LIST_FLOWS_FULL_THRESHOLD` | `200` | — | Número de nodos a partir del cual `list_flows` con `detail="full"` y `get_flow` devuelven un aviso, salvo que quien llama pase `force=true`, y el recurso `nodered://flows/current` falla. Protege la ventana de contexto del modelo en despliegues grandes |
 
 ## Transporte HTTP
 
