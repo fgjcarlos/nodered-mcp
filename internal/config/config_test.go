@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,13 +124,13 @@ func TestLoad_NodeDenylist_Default(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !cfg.HasDeniedNodeType("exec") {
+	if !slices.Contains(cfg.NodeDenylist, "exec") {
 		t.Error("default denylist must block \"exec\" (issue #81)")
 	}
-	if !cfg.HasDeniedNodeType("system") {
+	if !slices.Contains(cfg.NodeDenylist, "system") {
 		t.Error("default denylist must block \"system\" (issue #81)")
 	}
-	if cfg.HasDeniedNodeType("inject") {
+	if slices.Contains(cfg.NodeDenylist, "inject") {
 		t.Error("default denylist must NOT block \"inject\"")
 	}
 }
@@ -142,10 +143,10 @@ func TestLoad_NodeDenylist_FromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !cfg.HasDeniedNodeType("foo") || !cfg.HasDeniedNodeType("bar") || !cfg.HasDeniedNodeType("baz") {
+	if !slices.Contains(cfg.NodeDenylist, "foo") || !slices.Contains(cfg.NodeDenylist, "bar") || !slices.Contains(cfg.NodeDenylist, "baz") {
 		t.Errorf("expected foo/bar/baz in denylist, got %v", cfg.NodeDenylist)
 	}
-	if cfg.HasDeniedNodeType("exec") {
+	if slices.Contains(cfg.NodeDenylist, "exec") {
 		t.Errorf("non-default value must replace the defaults, got %v", cfg.NodeDenylist)
 	}
 }
@@ -165,7 +166,7 @@ func TestLoad_NodeDenylist_EmptyOptOut(t *testing.T) {
 			if len(cfg.NodeDenylist) != 0 {
 				t.Errorf("MCP_NODE_DENYLIST=%q must opt out (nil/empty), got %v", raw, cfg.NodeDenylist)
 			}
-			if cfg.HasDeniedNodeType("exec") {
+			if slices.Contains(cfg.NodeDenylist, "exec") {
 				t.Errorf("explicit empty value must NOT carry the default denylist (raw=%q)", raw)
 			}
 		})

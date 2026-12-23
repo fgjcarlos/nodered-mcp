@@ -113,17 +113,6 @@ type Config struct {
 // by writing a flow that contains one of them.
 var defaultNodeDenylist = []string{"exec", "system"}
 
-// HasDeniedNodeType reports whether nodeType is in the configured
-// denylist. The check is case-sensitive (Node-RED node types are).
-func (c *Config) HasDeniedNodeType(nodeType string) bool {
-	for _, t := range c.NodeDenylist {
-		if t == nodeType {
-			return true
-		}
-	}
-	return false
-}
-
 // Load reads configuration from the environment. If a .env file exists in
 // the working directory it is loaded first (dev convenience); environment
 // variables already set always take precedence.

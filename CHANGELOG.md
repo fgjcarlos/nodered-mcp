@@ -6,6 +6,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- `get_runtime_info` no longer requests `GET /diagnostics`, whose answer it
+  did not use. The result is the same (#526).
+
 ## [0.12.0] - 2026-12-23
 
 ### Changed

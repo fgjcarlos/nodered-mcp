@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/mark3labs/mcp-go/mcp"
-
 	"github.com/fgjcarlos/nodered-mcp/internal/nodered"
 )
 
@@ -41,15 +39,4 @@ func deniedNodeType(err error) (string, bool) {
 		return "", false
 	}
 	return denied.NodeType, true
-}
-
-// toolDeniedNode converts a client-side policy refusal into the tool error
-// the caller should return. It reports false when err is not a refusal, so
-// the caller can fall through to its usual error handling.
-func toolDeniedNode(err error) (*mcp.CallToolResult, bool) {
-	nodeType, denied := deniedNodeType(err)
-	if !denied {
-		return nil, false
-	}
-	return mcp.NewToolResultError(deniedNodeMessage(nodeType)), true
 }

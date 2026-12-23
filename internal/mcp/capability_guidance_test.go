@@ -41,7 +41,6 @@ func TestCapabilityGuidance_OkCarriesNothing(t *testing.T) {
 		RuntimeStateEnabled: true,
 		DebugStreamEnabled:  true,
 		RuntimeLogsMounted:  true,
-		DiagnosticsMounted:  true,
 	}
 	for _, tool := range []string{"set_context", "get_diagnostics", "inject_node", "get_flows_state", "get_node_status", "get_debug_messages", "get_runtime_logs"} {
 		if r, m := capabilityGuidance(tool, CapOK, p); r != "" || m != "" {

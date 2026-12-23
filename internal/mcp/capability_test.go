@@ -19,7 +19,6 @@ func TestCapabilityMatrix_NR5Stock(t *testing.T) {
 		RuntimeStateEnabled: true,
 		DebugStreamEnabled:  false,
 		RuntimeLogsMounted:  false, // stock 5.x lacks /logs
-		DiagnosticsMounted:  true,
 	}
 	m := noderedCapabilityMatrix(p)
 	if got := m["get_diagnostics"]; got != CapOK {
@@ -51,7 +50,6 @@ func TestCapabilityMatrix_NR3(t *testing.T) {
 	p := RuntimeProbe{
 		NodeRedVersion:      v(3, 0, 0),
 		RuntimeStateEnabled: true,
-		DiagnosticsMounted:  false, // endpoint not mounted below 3.1
 	}
 	m := noderedCapabilityMatrix(p)
 	if got := m["get_diagnostics"]; got != CapVersionTooLow {
@@ -88,7 +86,6 @@ func TestCapabilityMatrix_RuntimeStateOff(t *testing.T) {
 		NodeRedVersion:      v(5, 0, 1),
 		RuntimeStateEnabled: false,
 		RuntimeLogsMounted:  false,
-		DiagnosticsMounted:  true,
 	}
 	m := noderedCapabilityMatrix(p)
 	if got := m["get_flows_state"]; got != CapOK {
@@ -106,7 +103,7 @@ func TestCapabilityMatrix_RuntimeStateOff(t *testing.T) {
 // nodered_min_version_for (the audit said: if a tool has a
 // minimum, the matrix must reflect it).
 func TestCapabilityMatrix_CoversGateTable(t *testing.T) {
-	p := RuntimeProbe{NodeRedVersion: v(5, 0, 1), RuntimeStateEnabled: true, DiagnosticsMounted: true}
+	p := RuntimeProbe{NodeRedVersion: v(5, 0, 1), RuntimeStateEnabled: true}
 	m := noderedCapabilityMatrix(p)
 	for tool := range nodered_min_version_for {
 		if _, ok := m[tool]; !ok {
