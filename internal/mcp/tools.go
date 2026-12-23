@@ -377,7 +377,8 @@ func (s *Server) registerTools() {
 				"change an existing one.\n\n"+
 				"The definition is validated with the same rules a tab is: a wire inside "+
 				"the subflow that names a node which is not in it, and a node whose z "+
-				"names another tab, are refused before the runtime is contacted.\n\n"+
+				"names anything but the subflow, are refused before the runtime is "+
+				"contacted. A node without z gets the subflow id.\n\n"+
 				"WARNING: this tool can deploy any node type, including exec/system "+
 				"nodes that execute shell commands on the Node-RED host. The MCP "+
 				"server blocks a configurable set of node types (MCP_NODE_DENYLIST, "+
@@ -399,8 +400,9 @@ func (s *Server) registerTools() {
 				"Fails with a 404-style error if it does not exist; use "+
 				"create_subflow for new ones.\n\n"+
 				"The definition is validated with the same rules a tab is: a wire that "+
-				"names a node outside it, or a node whose z names another tab, is "+
-				"refused before the runtime is contacted. An update that leaves an "+
+				"names a node outside it, or a node whose z names anything but the "+
+				"subflow, is refused before the runtime is contacted. A node without z "+
+				"gets the subflow id. An update that leaves an "+
 				"instance wired to an output the new definition lacks is refused with "+
 				"the list of instances, unless prune_wires is set. With prune_wires the "+
 				"tabs are pruned first; if the definition write then fails, repeating the "+

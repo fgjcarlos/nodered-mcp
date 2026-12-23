@@ -22,6 +22,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   directory (#502).
 - When `init --write` cannot edit a client's config, the message now names the
   step that is left. It still exits with an error.
+- `create_subflow` and `update_subflow` give the subflow id to inner nodes
+  sent without `z`. They used to report success and store those nodes outside
+  the subflow, which then did nothing, and `restore_backup` refused every
+  backup that contained it. A `z` that names another node of the same subflow
+  is now refused too (#504).
 
 ## [0.11.0] - 2026-12-16
 

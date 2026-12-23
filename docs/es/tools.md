@@ -454,7 +454,9 @@ que deba responder quien llama: rechazarlo haría imposible reparar el runtime.
 `create_subflow` y `update_subflow` comparten la guarda que la ruta de
 escritura de pestañas siempre ha aplicado: una conexión dentro de la
 definición que nombra un nodo que no está en ella, y un nodo cuyo `z` nombra
-otra pestaña, se rechazan antes de contactar con el runtime. Una definición de
+algo que no es el subflujo, se rechazan antes de contactar con el runtime. Un
+nodo sin `z` recibe el id del subflujo, porque el runtime no lo asigna a los
+nodos de un subflujo. Una definición de
 subflujo también se juzga por sus puertos: el runtime resuelve los puertos de
 un subflujo contra los miembros de la propia definición, así que un puerto `in`
 que nombra un nodo que no está hace que el runtime lance una excepción cuando
