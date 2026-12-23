@@ -6,6 +6,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Security
+
+- The startup errors for an invalid `NODERED_URL` no longer show its value.
+  A username, password or token written in the URL was printed to stderr,
+  which MCP clients usually keep in a log.
+
 ### Fixed
 
 - `nodered-mcp init` detects a server already registered in Claude Code at

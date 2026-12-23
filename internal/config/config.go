@@ -282,15 +282,24 @@ func (c *Config) validate() error {
 	// SSRF guard: only allow http and https schemes. Other schemes
 	// (file://, ftp://, gopher://) could turn the MCP into an SSRF
 	// proxy against the Node-RED host or its network.
+	//
+	// These errors never repeat the value or the parser's reason. In a
+	// malformed URL the credentials can end up in any part of it, so
+	// redacting the userinfo is not enough, and MCP clients log stderr.
 	u, err := url.Parse(c.NodeRedURL)
 	if err != nil {
-		return fmt.Errorf("NODERED_URL is not a valid URL: %w", err)
+		return errors.New("NODERED_URL is not a valid URL: check the port, remove any spaces, " +
+			"and percent-encode special characters in the username and password")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("NODERED_URL must use http or https scheme, got %q (full value: %q)", u.Scheme, c.NodeRedURL)
+		// Without "://" the parsed scheme may be a username ("user:pass@host").
+		if u.Scheme != "" && u.Opaque == "" {
+			return fmt.Errorf("NODERED_URL must use http or https scheme, got %q", u.Scheme)
+		}
+		return errors.New("NODERED_URL must use http or https scheme, for example http://localhost:1880")
 	}
 	if u.Host == "" {
-		return fmt.Errorf("NODERED_URL must include a host, got %q", c.NodeRedURL)
+		return errors.New("NODERED_URL must include a host, for example http://localhost:1880")
 	}
 	switch c.MCPTransport {
 	case "stdio":
