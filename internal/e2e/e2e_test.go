@@ -103,6 +103,10 @@ func testEditFlow(t *testing.T, s *session) {
 	}})
 	s.call(t, "connect_nodes", map[string]any{"flow_id": s.tab, "from_id": "e2e-function", "to_id": "e2e-debug"})
 	s.call(t, "update_node", map[string]any{"flow_id": s.tab, "node_id": "e2e-function", "properties": `{"name":"renamed"}`})
+	diff := s.call(t, "diff_flows", map[string]any{"from": "latest"})
+	if !strings.Contains(diff, `"before": "stamp"`) || !strings.Contains(diff, `"after": "renamed"`) || strings.Count(diff, `"before"`) != 1 {
+		t.Errorf("diff after the update = %s, want only the new name", diff)
+	}
 	s.call(t, "add_node", map[string]any{"flow_id": s.tab, "node": map[string]any{
 		"id": "e2e-comment", "type": "comment", "name": "temporary", "x": 100, "y": 200, "wires": []any{},
 	}})

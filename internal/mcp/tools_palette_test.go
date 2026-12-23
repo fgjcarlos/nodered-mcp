@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -373,8 +374,8 @@ func TestHandleDiffFlows_IgnoresRuntimeConfigUsers(t *testing.T) {
 	}{
 		{"runtime metadata only", `{"rev":"2","flows":[{"id":"broker1","type":"mqtt-broker","_users":[],"_custom":{"_users":["keep"]}}]}`,
 			`"before.json" and "current" are identical.`},
-		{"real custom data change", `[{"id":"broker1","type":"mqtt-broker","_users":[],"_custom":{"_users":["changed"]}}]`,
-			"1 difference(s) between \"before.json\" and \"current\": 0 added, 0 removed, 1 changed.\n\n```json\n{\n  \"changed\": [\n    {\n      \"id\": \"broker1\",\n      \"type\": \"mqtt-broker\"\n    }\n  ]\n}\n```"},
+		{"real custom data change", `[{"id":"broker1","type":"mqtt-broker","_users":[],"_custom":"a => b"}]`,
+			"1 difference(s) between \"before.json\" and \"current\": 0 added, 0 removed, 1 changed.\n\n```json\n{\n  \"changed\": [\n    {\n      \"id\": \"broker1\",\n      \"type\": \"mqtt-broker\",\n      \"properties\": [\n        {\n          \"name\": \"_custom\",\n          \"before\": {\n            \"_users\": [\n              \"keep\"\n            ]\n          },\n          \"after\": \"a => b\"\n        }\n      ]\n    }\n  ]\n}\n```"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +400,44 @@ func TestHandleDiffFlows_IgnoresRuntimeConfigUsers(t *testing.T) {
 			}
 			if got := res.Content[0].(mcp.TextContent).Text; got != tc.want {
 				t.Errorf("diff = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Issue #525: a restore can change every node, so the detail is bounded and the
+// answer says how much of it is missing.
+func TestHandleDiffFlows_BoundsTheDetail(t *testing.T) {
+	config := func(value string) []byte {
+		nodes := make([]string, 0, 60)
+		for i := range 60 {
+			nodes = append(nodes, fmt.Sprintf(`{"id":"n%d","type":"comment","info":%q}`, i, value))
+		}
+		return []byte("[" + strings.Join(nodes, ",") + "]")
+	}
+	for _, tt := range []struct {
+		name, before, after string
+		wantDetail          int
+	}{
+		{"by nodes", "a", "b", 50},
+		{"by size", strings.Repeat("a", 5000), strings.Repeat("b", 5000), 40}, // 32 KiB at 814 bytes each
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, dir := serverWithMockAndBackups(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(config(tt.after)) })
+			writeTestBackup(t, dir, "before.json", string(config(tt.before)))
+			res, err := call(t, s.handleDiffFlows, map[string]any{"from": "before.json"})
+			if err != nil || res.IsError {
+				t.Fatalf("diff_flows: %v %+v", err, res)
+			}
+			text := res.Content[0].(mcp.TextContent).Text
+			if got := strings.Count(text, `"properties"`); got != tt.wantDetail {
+				t.Errorf("%d nodes with detail, want %d", got, tt.wantDetail)
+			}
+			if got := strings.Count(text, `"id"`); got != 60 {
+				t.Errorf("%d nodes listed, want all 60", got)
+			}
+			if want := fmt.Sprintf("%d changed node(s) are listed without their properties", 60-tt.wantDetail); !strings.Contains(text, want) {
+				t.Errorf("want %q in %q", want, text[:200])
 			}
 		})
 	}
