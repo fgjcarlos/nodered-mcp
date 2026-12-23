@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
 ### Changed
 
 - `get_flow` and the `nodered://flows/current` resource follow the node limit
@@ -1177,7 +1179,8 @@ Dependabot, pinned action SHAs, CODEOWNERS, and issue templates.
   now validates bearer tokens issued by an external Identity
   Provider when `MCP_OAUTH_ISSUER` is set.
 
-[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.9.0...v0.10.0
