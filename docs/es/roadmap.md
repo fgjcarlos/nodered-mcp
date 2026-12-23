@@ -52,6 +52,7 @@ día a día de lo que puedes pedirle a tu asistente, consulta
 | v0.11 | Tools de contexto rediseñadas (cambio incompatible en la forma de `get_context`); intercambio de token de administración en lugar de Basic auth; tipos de nodo no registrados rechazados antes del despliegue; `msg` en `inject_node`; cables de instancias de subflujo acotados en cada ruta de escritura; reintentos ante 409 en escrituras granulares; parches de `net/http` de Go 1.26.12; documentación en lenguaje claro y traducción al español | Publicada (v0.11.1) |
 | v0.12 | `get_flow` y el recurso de flujos siguen el límite de nodos, con `force=true` en `get_flow`; transporte HTTP detrás de un proxy inverso que conserva `Host`; `receivedAt` es siempre la hora de llegada | Publicada (v0.12.0) |
 | v0.13 | `dry_run` simula `update_flow`, `delete_flow`, `set_flows` y `restore_backup`; `diff_flows` muestra qué propiedades cambiaron; las tools se prueban en CI con versiones reales de Node-RED | Publicada (v0.13.0) |
+| v0.14 | `dry_run` simula también las ediciones de un nodo, una pestaña o un subflujo, incluidos los cables que elimina `prune_wires` | Publicada (v0.14.0) |
 
 ## Planificado
 

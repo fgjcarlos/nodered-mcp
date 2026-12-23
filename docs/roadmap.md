@@ -49,6 +49,7 @@ assistant, see [Tools](tools.md); for terms such as
 | v0.11 | Context tools redesigned (breaking `get_context` shape); admin token exchange instead of Basic auth; unregistered node types refused before deploy; `inject_node` `msg`; bounded subflow instance wires on every write path; 409 retries for granular writes; Go 1.26.12 `net/http` patches; plain-language docs and Spanish translation | Released (v0.11.1) |
 | v0.12 | `get_flow` and the flows resource follow the node limit, with `force=true` for `get_flow`; HTTP transport behind a reverse proxy that keeps `Host`; `receivedAt` is always the arrival time | Released (v0.12.0) |
 | v0.13 | `dry_run` previews `update_flow`, `delete_flow`, `set_flows` and `restore_backup`; `diff_flows` shows which properties changed; the tools are tested against real Node-RED versions in CI | Released (v0.13.0) |
+| v0.14 | `dry_run` also previews the edits of one node, one tab or one subflow, including the wires that `prune_wires` removes | Released (v0.14.0) |
 
 ## Planned
 
