@@ -72,11 +72,17 @@ func (s *Server) registerTools() {
 	getFlow := mcp.NewTool("get_flow",
 		mcp.WithDescription(
 			"Fetch a single Node-RED flow tab by its ID, returned as its full "+
-				"JSON document (tab metadata plus every node it owns). "+
+				"JSON document (tab metadata plus every node it owns).\n\n"+
+				"When the tab has more nodes than the configured limit (default 200), "+
+				"the tool returns a warning instead, to protect the model context "+
+				"window. Use search_flows to find specific nodes, or pass force=true "+
+				"to get the whole tab.\n\n"+
 				"Note: Node-RED redacts credential values in API responses; credential "+
 				"fields are present but their values are always empty strings.",
 		),
 		flowTabIDArgs("The flow tab ID (as shown by list_flows)."),
+		mcp.WithBoolean("force",
+			mcp.Description("Set to true to get the tab even when it is above the node limit.")),
 	)
 	s.addReadTool(getFlow, s.handleGetFlow)
 

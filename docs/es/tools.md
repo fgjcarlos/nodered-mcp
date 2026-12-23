@@ -338,7 +338,7 @@ y `get_context` y `set_context` siguen usando `id` para los ámbitos de flujo y 
 |---|---|---|---|
 | `list_flows` | `GET /flows` | read | Resumen por defecto, `detail="full"` es opcional |
 | `search_flows` | `GET /flows` | read | |
-| `get_flow` | `GET /flow/:id` | read | |
+| `get_flow` | `GET /flow/:id` | read | Una pestaña de más de 200 nodos necesita `force=true` ([configurable](configuration.md#comportamiento-del-servidor)) |
 | `create_flow` | `POST /flow` | write | |
 | `update_flow` | `GET /flows` + `POST /flows` | write | Reescritura completa; prefiere las herramientas granulares; la pestaña escrita se juzga en el contexto de la configuración completa |
 | `delete_flow` | `DELETE /flow/:id` | write | |
@@ -619,7 +619,7 @@ asistente puede abrir directamente, sin llamar a una herramienta.
 
 | URI | Descripción |
 |---|---|
-| `nodered://flows/current` | La configuración completa actual de flujos |
+| `nodered://flows/current` | La configuración completa actual de flujos. Con más de 200 nodos ([configurable](configuration.md#comportamiento-del-servidor)) la lectura falla e indica qué herramientas usar |
 | `nodered://settings` | Ajustes del servidor |
 | `nodered://flows/state` | Estado del runtime |
 

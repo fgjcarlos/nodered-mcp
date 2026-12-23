@@ -142,12 +142,20 @@ func (s *Server) handleGetFlow(ctx context.Context, req mcp.CallToolRequest) (*m
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	slog.Debug("tool: get_flow", "id", id)
+	force := req.GetBool("force", false)
+	slog.Debug("tool: get_flow", "id", id, "force", force)
 
 	raw, err := s.nrClient.GetFlow(ctx, id)
 	if err != nil {
 		slog.Error("get_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
+	}
+	if n := nodered.CountFlowNodes(raw); !force && n > s.listFlowsFullThreshold {
+		return mcp.NewToolResultText(fmt.Sprintf(
+			"This flow tab has %d nodes, above the limit of %d, and may exhaust the model context. "+
+				"Use search_flows to find specific nodes, or pass force=true to retrieve the whole tab.",
+			n, s.listFlowsFullThreshold,
+		)), nil
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("```json\n%s\n```", prettyJSON(raw))), nil
 }

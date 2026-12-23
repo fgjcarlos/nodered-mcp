@@ -99,8 +99,8 @@ type Config struct {
 	// node types can opt out with MCP_NODE_DENYLIST="" — see SECURITY.md.
 	NodeDenylist []string
 	// MCPListFlowsFullThreshold is the maximum number of nodes that
-	// list_flows detail="full" will return without an explicit force=true
-	// override. Defaults to 200. Configurable via
+	// list_flows detail="full" and get_flow will return without an explicit
+	// force=true override, and that the flows resource returns. Defaults to 200. Configurable via
 	// MCP_LIST_FLOWS_FULL_THRESHOLD. A deployment with hundreds of nodes
 	// can exhaust the model's context window if the full config is dumped
 	// unconditionally (issue #111).
