@@ -47,6 +47,7 @@ assistant, see [Tools](tools.md); for terms such as
 | v0.9 | Security: the denylist follows subflow instances to their definitions (GHSA-9674-fhx9-vp6c); subflow output-port validation; `import_flow` warns on duplicated `http in` routes; honest capability and log guidance; release pipeline tolerates slow npm propagation | Released (v0.9.0) |
 | v0.10 | Security: flow and inject ids can no longer escape their admin API path; Function node JavaScript checked before every deploy; advisory semantic warnings in `validate_flow`; `init --name` for several instances; `flow_id` alias; read tools annotated read-only | Released (v0.10.0) |
 | v0.11 | Context tools redesigned (breaking `get_context` shape); admin token exchange instead of Basic auth; unregistered node types refused before deploy; `inject_node` `msg`; bounded subflow instance wires on every write path; 409 retries for granular writes; Go 1.26.12 `net/http` patches; plain-language docs and Spanish translation | Released (v0.11.1) |
+| v0.12 | `get_flow` and the flows resource follow the node limit, with `force=true` for `get_flow`; HTTP transport behind a reverse proxy that keeps `Host`; `receivedAt` is always the arrival time | Released (v0.12.0) |
 
 ## Planned
 
