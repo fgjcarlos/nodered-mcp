@@ -49,13 +49,13 @@ func (s *Server) resolveVersion(ctx context.Context) nodered.Version {
 // is in docs/audit-2026-08-03.md §4.1-§4.3.
 //
 // Entries must be sorted by version (newest first) so the table
-// reads as a story: a tool required NR 5.0 first, an earlier
-// tool only needed 3.1.
+// reads as a story: a tool required NR 3.1 first, an earlier
+// tool only needed 2.0.
 var nodered_min_version_for = map[string]nodered.Version{
-	"set_context":     nodered.Version{Major: 5, Minor: 0, Patch: 0, Known: true, Raw: "5.0.0"}, // helper inject body trick
-	"inject_node":     nodered.Version{Major: 5, Minor: 0, Patch: 0, Known: true, Raw: "5.0.0"}, // __user_inject_props__ payload override
 	"get_diagnostics": nodered.Version{Major: 3, Minor: 1, Patch: 0, Known: true, Raw: "3.1.0"}, // /diagnostics endpoint added
 	"get_flows_state": nodered.Version{Major: 3, Minor: 0, Patch: 0, Known: true, Raw: "3.0.0"}, // GET /flows/state endpoint added
+	"set_context":     nodered.Version{Major: 2, Minor: 0, Patch: 0, Known: true, Raw: "2.0.0"}, // its helper is fired with a message, as below
+	"inject_node":     nodered.Version{Major: 2, Minor: 0, Patch: 0, Known: true, Raw: "2.0.0"}, // __user_inject_props__ message override
 }
 
 // MinVersionFor returns the minimum Node-RED version a tool
@@ -84,7 +84,19 @@ func MinVersionAnnotation(toolName string) string {
 	if !v.Known {
 		return ""
 	}
+	if feature := versionedFeature(toolName); feature != toolName {
+		return " (" + feature + " requires NR \u2265 " + v.String() + ")"
+	}
 	return " (requires NR \u2265 " + v.String() + ")"
+}
+
+// versionedFeature names what a tool's minimum applies to. It is the tool
+// itself, except for inject_node: without a message it works on any version.
+func versionedFeature(toolName string) string {
+	if toolName == "inject_node" {
+		return "inject_node with a message"
+	}
+	return toolName
 }
 
 // RefuseForVersion is the single point that translates "is this
@@ -118,7 +130,7 @@ func MinVersionAnnotation(toolName string) string {
 // ponytail: this is the smallest decision surface that
 // satisfies the four cases above without inventing a successful
 // capability check. A per-tool successful probe (e.g. an
-// admin endpoint NR exposes only on 5.x) would let the
+// admin endpoint only newer NR versions expose) would let the
 // unknown branch also refuse, but that probe is explicitly
 // out of scope and would not change the behaviour of the
 // three other branches.
@@ -141,7 +153,7 @@ func RefuseForVersion(toolName string, running nodered.Version) (refuse bool, ms
 	}
 	return true, fmt.Sprintf(
 		"Node-RED %s is below the %s minimum required by %s; upgrade Node-RED to at least %s",
-		running.String(), min.String(), toolName, min.String(),
+		running.String(), min.String(), versionedFeature(toolName), min.String(),
 	)
 }
 

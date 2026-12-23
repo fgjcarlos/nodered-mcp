@@ -39,8 +39,16 @@ func (c *Client) SetContext(ctx context.Context, scope, tabID, key string, value
 	if err := c.CheckContextHelperTypes(); err != nil {
 		return err
 	}
-	if version := c.CachedNodeRedVersion(); !version.Known || version.Major != 5 {
-		return errors.New("set_context requires a detected Node-RED 5.x runtime for nodes-only deployment; no context write was started")
+	version := c.CachedNodeRedVersion()
+	if !version.Known && !c.skipVersionProbe {
+		// The cache remembers a failed probe for a while. This write is
+		// refused on an unknown version, so ask a runtime that may have
+		// come up since instead of refusing on old news.
+		version = detectNodeRedVersion(ctx, c)
+	}
+	// 2.0.0 is the first release whose inject node accepts a message.
+	if !version.AtLeast(2, 0, 0) {
+		return errors.New("set_context requires a detected Node-RED version of 2.0.0 or later; no context write was started")
 	}
 	release, err := c.writeGuard(ctx)
 	if err != nil {

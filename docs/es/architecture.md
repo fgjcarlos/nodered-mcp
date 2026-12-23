@@ -293,7 +293,7 @@ efectiva** que desplegaría una escritura.
 
 ## Ciclo de vida del ayudante de contexto
 
-Cuando detecta Node-RED 5.x, `set_context` instala una pareja aislada
+Cuando detecta Node-RED 2.0.0 o posterior, `set_context` instala una pareja aislada
 inject/function en una pestaña temporal (`global`) o en la pestaña habilitada
 de destino (`flow`). El despliegue de solo nodos incluye la revisión de la
 instantánea y mantiene intactas las entradas existentes. El valor se envía

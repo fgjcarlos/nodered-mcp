@@ -533,7 +533,7 @@ Example requests:
 | `get_diagnostics` | `GET /diagnostics` | read | Requires Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requires Node-RED ≥3.0.0; not gated by `runtimeState` |
 | `get_context` | `GET /context/...` | read | Returns a JSON array of `{key, value, store}` records. With `key`, reads the default store; without it, lists all stores. No values: `[]`. |
-| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Temporary helper; Node-RED 5.x, global or flow scope. Keys containing `.` or `[` require `path: true`. |
+| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Temporary helper; Node-RED 2.0.0 or later, global or flow scope. Keys containing `.` or `[` require `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects. Each message carries its own `receivedAt`: the message's own timestamp when the flow stamped `msg.timestamp`, otherwise its arrival time |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
@@ -546,7 +546,7 @@ Example requests:
 
 ## Context helper lifecycle
 
-`set_context` writes to the default context store on Node-RED 5.x. For
+`set_context` writes to the default context store on Node-RED 2.0.0 or later. For
 `scope: "global"`, it creates and removes a temporary `__mcp_context_helper__`
 tab. For `scope: "flow"`, pass the ID of an enabled tab. A temporary
 inject/function pair writes in that tab's context and is removed afterward.
@@ -591,7 +591,7 @@ offer you, for example "explain this flow".
 
 A few tools need a minimum Node-RED version: `set_context` and
 `inject_node` with a message (`msg`, or the deprecated `payload`)
-need 5.0.0, `get_diagnostics` needs
+need 2.0.0, `get_diagnostics` needs
 3.1.0, and `get_flows_state` needs 3.0.0. The MCP reads the version from
 `GET /settings` at startup and reports these requirements in
 `get_runtime_info`. For `set_context` and `inject_node` with a message,
@@ -616,6 +616,9 @@ on that basis alone. Their success message carries the suffix "Node-RED
 version was not detected; this call was not verified against the minimum
 version".
 
+`set_context` is the exception: it probes again, and is refused if the
+version is still unknown.
+
 ## Reading `get_runtime_info`
 
 The response carries two maps. `capabilityMatrix` is the state of every
@@ -626,14 +629,14 @@ explains the non-`ok` ones.
 {
   "mcp": {
     "capabilityMatrix": {
-      "set_context": "version_too_low",
-      "get_diagnostics": "ok",
+      "get_diagnostics": "version_too_low",
+      "set_context": "ok",
       "set_flows_state": "setting_disabled"
     },
     "capabilityGuidance": {
-      "set_context": {
-        "reason": "Node-RED 3.0.0 is below the 5.0.0 minimum required by set_context",
-        "remedy": "Upgrade Node-RED to at least 5.0.0"
+      "get_diagnostics": {
+        "reason": "Node-RED 3.0.0 is below the 3.1.0 minimum required by get_diagnostics",
+        "remedy": "Upgrade Node-RED to at least 3.1.0"
       },
       "set_flows_state": {
         "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false, absent, or /settings was unreadable",
@@ -657,7 +660,7 @@ reports `stream_unknown` instead, so each state keeps one meaning.
 Every reason is derived from a probe the handler already ran. Nothing
 here is inferred, and no mutating endpoint is touched to produce it. The
 version reason names the actual minimum for that specific tool, so
-`set_context` (needs 5.0.0) and `get_diagnostics` (needs 3.1.0) give
+`set_context` (needs 2.0.0) and `get_diagnostics` (needs 3.1.0) give
 different advice.
 
 Some states have more than one possible cause and the probes cannot tell

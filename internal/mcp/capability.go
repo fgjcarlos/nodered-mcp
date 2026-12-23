@@ -127,7 +127,7 @@ func capabilityGuidance(tool string, cap Capability, p RuntimeProbe) (reason, re
 		if !ok {
 			return "Node-RED is below the minimum version required by this tool, and the tool has no registered minimum", "Upgrade Node-RED to a version that supports this tool"
 		}
-		return "Node-RED " + p.NodeRedVersion.String() + " is below the " + min.String() + " minimum required by " + tool,
+		return "Node-RED " + p.NodeRedVersion.String() + " is below the " + min.String() + " minimum required by " + versionedFeature(tool),
 			"Upgrade Node-RED to at least " + min.String()
 	case CapSettingDisabled:
 		// parseRuntimeStateEnabled collapses "enabled: false", "no

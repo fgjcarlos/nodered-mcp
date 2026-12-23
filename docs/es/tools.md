@@ -571,7 +571,7 @@ Ejemplos de peticiones:
 | `get_diagnostics` | `GET /diagnostics` | read | Requiere Node-RED ≥3.1 |
 | `get_flows_state` | `GET /flows/state` | read | Requiere Node-RED ≥3.0.0; no depende de `runtimeState` |
 | `get_context` | `GET /context/...` | read | Devuelve un arreglo JSON de registros `{key, value, store}`. Con `key`, consulta el almacén predeterminado; sin `key`, lista todos. Si no hay valores, devuelve `[]`. |
-| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Ayudante temporal en Node-RED 5.x; ámbito global o de flujo. Las claves con `.` o `[` requieren `path: true`. |
+| `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Ayudante temporal en Node-RED 2.0.0 o posterior; ámbito global o de flujo. Las claves con `.` o `[` requieren `path: true`. |
 | `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta. Cada mensaje lleva su propio `receivedAt`: la marca del propio mensaje cuando el flujo definió `msg.timestamp`, si no su hora de llegada |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
@@ -584,9 +584,9 @@ Ejemplos de peticiones:
 
 ## Ciclo de vida del ayudante de contexto
 
-`set_context` escribe en el almacén de contexto predeterminado de Node-RED 5.x.
-Con `scope: "global"`, crea y elimina una pestaña `__mcp_context_helper__`
-temporal. Con `scope: "flow"`, indica el ID de una pestaña habilitada. Una
+`set_context` escribe en el almacén de contexto predeterminado de Node-RED
+2.0.0 o posterior. Con `scope: "global"`, crea y elimina una pestaña
+`__mcp_context_helper__` temporal. Con `scope: "flow"`, indica el ID de una pestaña habilitada. Una
 pareja temporal inject/function escribe en el contexto de esa pestaña y luego
 se elimina. La herramienta no escribe en el contexto privado de otro nodo;
 `get_context` sigue permitiendo leer el ámbito `node`.
@@ -630,7 +630,7 @@ el cliente puede ofrecerte, por ejemplo «explica este flujo».
 
 Algunas herramientas necesitan una versión mínima de Node-RED: `set_context` e
 `inject_node` con un mensaje (`msg`, o el obsoleto `payload`)
-necesitan 5.0.0, `get_diagnostics` necesita
+necesitan 2.0.0, `get_diagnostics` necesita
 3.1.0 y `get_flows_state` necesita 3.0.0. El MCP lee la versión de
 `GET /settings` al arrancar e informa de estos requisitos en
 `get_runtime_info`. Para `set_context` e `inject_node` con un mensaje, el MCP
@@ -655,6 +655,9 @@ rechazan solo por ese motivo. Su mensaje de éxito lleva el sufijo "Node-RED
 version was not detected; this call was not verified against the minimum
 version".
 
+`set_context` es la excepción: vuelve a sondear y se rechaza si la versión
+sigue siendo desconocida.
+
 ## Cómo leer `get_runtime_info`
 
 La respuesta incluye dos mapas. `capabilityMatrix` es el estado de cada
@@ -665,14 +668,14 @@ herramienta frente al runtime al que está conectado este MCP;
 {
   "mcp": {
     "capabilityMatrix": {
-      "set_context": "version_too_low",
-      "get_diagnostics": "ok",
+      "get_diagnostics": "version_too_low",
+      "set_context": "ok",
       "set_flows_state": "setting_disabled"
     },
     "capabilityGuidance": {
-      "set_context": {
-        "reason": "Node-RED 3.0.0 is below the 5.0.0 minimum required by set_context",
-        "remedy": "Upgrade Node-RED to at least 5.0.0"
+      "get_diagnostics": {
+        "reason": "Node-RED 3.0.0 is below the 3.1.0 minimum required by get_diagnostics",
+        "remedy": "Upgrade Node-RED to at least 3.1.0"
       },
       "set_flows_state": {
         "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false, absent, or /settings was unreadable",
@@ -697,7 +700,7 @@ conserve un único significado.
 Cada razón se deriva de una sonda que el gestor ya ejecutó. Nada de esto se
 infiere, y no se toca ningún endpoint que modifique para producirlo. La razón de
 versión nombra el mínimo real de esa herramienta concreta, así que
-`set_context` (necesita 5.0.0) y `get_diagnostics` (necesita 3.1.0) dan
+`set_context` (necesita 2.0.0) y `get_diagnostics` (necesita 3.1.0) dan
 consejos distintos.
 
 Algunos estados tienen más de una causa posible y las sondas no pueden

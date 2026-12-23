@@ -24,13 +24,17 @@ func TestDegradedTools_CountsVersionGatedBelowFloor(t *testing.T) {
 		{Name: "list_flows"}, // no minimum
 		{Name: "get_flows_state"},
 	}
+	nr1 := nodered.ParseVersion("1.3.7")
+	if got := degradedTools(nr1, tools); got != 4 {
+		t.Errorf("NR 1.3.7 with the same tools: degraded = %d, want 4", got)
+	}
 	nr2 := nodered.ParseVersion("2.2.2")
-	if got := degradedTools(nr2, tools); got != 4 {
-		t.Errorf("NR 2.2.2 with the same tools: degraded = %d, want 4", got)
+	if got := degradedTools(nr2, tools); got != 2 {
+		t.Errorf("NR 2.2.2 with the same tools: degraded = %d, want 2", got)
 	}
 	nr3 := nodered.ParseVersion("3.0.0")
-	if got := degradedTools(nr3, tools); got != 3 {
-		t.Errorf("NR 3.0 with get_flows_state supported: degraded = %d, want 3", got)
+	if got := degradedTools(nr3, tools); got != 1 {
+		t.Errorf("NR 3.0 with get_flows_state supported: degraded = %d, want 1", got)
 	}
 	nr5 := nodered.ParseVersion("5.0.1")
 	if got := degradedTools(nr5, tools); got != 0 {
@@ -68,9 +72,9 @@ func TestStartupBanner_NR5NoDegraded(t *testing.T) {
 	}
 }
 
-// TestStartupBanner_NR3FlagsThree — NR 3.0 supports get_flows_state
-// but is below the minimum for get_diagnostics, set_context, and inject_node.
-func TestStartupBanner_NR3FlagsThree(t *testing.T) {
+// TestStartupBanner_NR3FlagsOne — NR 3.0 supports get_flows_state,
+// set_context and inject_node, but is below the minimum for get_diagnostics.
+func TestStartupBanner_NR3FlagsOne(t *testing.T) {
 	s, _ := serverWithMockVersionProbe(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/settings" {
 			_, _ = w.Write([]byte(`{"version":"3.0.0"}`))
@@ -82,8 +86,8 @@ func TestStartupBanner_NR3FlagsThree(t *testing.T) {
 	if !v.Known {
 		t.Fatalf("probe should succeed for the mock")
 	}
-	if degraded := degradedTools(v, s.tools); degraded != 3 {
-		t.Errorf("NR 3.0 with full tool set: degraded = %d, want 3", degraded)
+	if degraded := degradedTools(v, s.tools); degraded != 1 {
+		t.Errorf("NR 3.0 with full tool set: degraded = %d, want 1", degraded)
 	}
 }
 

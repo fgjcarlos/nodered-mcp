@@ -45,8 +45,8 @@ func TestCapabilityMatrix_NR5Stock(t *testing.T) {
 	}
 }
 
-// NR 3.0.0 — below the get_diagnostics minimum. Other version-gated
-// tools report version_too_low too.
+// NR 3.0.0 — below the get_diagnostics minimum, above the one of the
+// tools that inject a message.
 func TestCapabilityMatrix_NR3(t *testing.T) {
 	p := RuntimeProbe{
 		NodeRedVersion:      v(3, 0, 0),
@@ -57,11 +57,14 @@ func TestCapabilityMatrix_NR3(t *testing.T) {
 	if got := m["get_diagnostics"]; got != CapVersionTooLow {
 		t.Errorf("get_diagnostics on 3.0.0 = %q, want version_too_low", got)
 	}
-	if got := m["inject_node"]; got != CapVersionTooLow {
-		t.Errorf("inject_node on 3.0.0 = %q, want version_too_low", got)
-	}
-	if got := m["set_context"]; got != CapVersionTooLow {
-		t.Errorf("set_context on 3.0.0 = %q, want version_too_low", got)
+	old := noderedCapabilityMatrix(RuntimeProbe{NodeRedVersion: v(1, 3, 7)})
+	for _, tool := range []string{"inject_node", "set_context"} {
+		if got := m[tool]; got != CapOK {
+			t.Errorf("%s on 3.0.0 = %q, want ok", tool, got)
+		}
+		if got := old[tool]; got != CapVersionTooLow {
+			t.Errorf("%s on 1.3.7 = %q, want version_too_low", tool, got)
+		}
 	}
 }
 

@@ -99,7 +99,7 @@ func TestHandleInjectNode_NoPayload(t *testing.T) {
 }
 
 // With a message, inject_node wraps it in the
-// __user_inject_props__ trigger the body carries so Node-RED 5.x
+// __user_inject_props__ trigger the body carries so Node-RED
 // forwards the body to node.receive. The caller's fields land as msg fields
 // downstream — see InjectNodeWithBody doc comment for the underlying
 // mechanism.

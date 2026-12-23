@@ -407,7 +407,7 @@ func (c *Client) InjectNode(ctx context.Context, id string) error {
 // re-verify the node's type — the caller is expected to know the type
 // (used for the MCP-managed context helper, which is a fixed shape).
 //
-// The Node-RED 5.x handler at /inject/:id forwards the body to
+// The handler at /inject/:id (Node-RED 2.0.0 and later) forwards the body to
 // node.receive(body) ONLY when the body carries the special
 // "__user_inject_props__" field. Without that field the body is
 // silently discarded and the inject fires with its configured
