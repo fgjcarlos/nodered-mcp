@@ -6,11 +6,21 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-23
+
 ### Security
 
 - The startup errors for an invalid `NODERED_URL` no longer show its value.
   A username, password or token written in the URL was printed to stderr,
-  which MCP clients usually keep in a log.
+  which MCP clients usually keep in a log. If you have seen that error with
+  credentials in the URL, delete those logs and change the credentials (#514).
+
+### Changed
+
+- `get_runtime_info` returns an error, not a capability matrix, when Node-RED
+  cannot be reached (#507, below).
+- A write reuses the newest backup when the flows have not changed since, so
+  `list_backups` may show no new entry after it (#505, below).
 
 ### Fixed
 
@@ -33,8 +43,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   instead of refusing for up to 30 seconds (#506).
 - `set_context` no longer uses up the backup window. Each call saved two
   snapshots, so about 25 calls evicted every backup of a real edit. It now
-  takes one, before its helper is installed, and any write reuses the newest
-  snapshot when the flows have not changed since (#505).
+  takes one, before its helper is installed, and reuses the newest when it
+  already holds the same flows (#505).
 - When `init --write` cannot edit a client's config, the message now names the
   step that is left. It still exits with an error.
 - `create_subflow` and `update_subflow` give the subflow id to inner nodes
@@ -1145,7 +1155,8 @@ Dependabot, pinned action SHAs, CODEOWNERS, and issue templates.
   now validates bearer tokens issued by an external Identity
   Provider when `MCP_OAUTH_ISSUER` is set.
 
-[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/fgjcarlos/nodered-mcp/compare/v0.8.0...v0.9.0
