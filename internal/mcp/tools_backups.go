@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,14 +69,38 @@ func (s *Server) handleDiffFlows(ctx context.Context, req mcp.CallToolRequest) (
 	if diff.Empty() {
 		return mcp.NewToolResultText(fmt.Sprintf("%q and %q are identical.", from, to)), nil
 	}
-	out, err := json.MarshalIndent(diff, "", "  ")
+	summary := fmt.Sprintf("%d difference(s) between %q and %q: %d added, %d removed, %d changed.",
+		diff.Total(), from, to, len(diff.Added), len(diff.Removed), len(diff.Changed))
+	out, err := renderDiff(diff)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("encoding diff: %v", err)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf(
-		"%d difference(s) between %q and %q: %d added, %d removed, %d changed.\n\n```json\n%s\n```",
-		diff.Total(), from, to, len(diff.Added), len(diff.Removed), len(diff.Changed), string(out),
-	)), nil
+	return mcp.NewToolResultText(summary + out), nil
+}
+
+const (
+	// diffDetailNodes and diffDetailBytes bound how much of a diff is detail
+	// about properties. A restore can change every node of an instance.
+	diffDetailNodes = 50
+	diffDetailBytes = 32 << 10
+)
+
+// renderDiff renders a diff as a JSON block, after a note when the detail of
+// some nodes was left out.
+func renderDiff(diff nodered.FlowsDiff) (string, error) {
+	note := ""
+	if omitted := diff.LimitDetail(diffDetailNodes, diffDetailBytes); omitted > 0 {
+		note = fmt.Sprintf(" To keep this answer small, %d changed node(s) are listed without their properties.", omitted)
+	}
+	// No HTML escaping: it would turn the "=>" of a function body into "=\u003e".
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(diff); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s\n\n```json\n%s```", note, out.String()), nil
 }
 
 func flowSourceResultError(name string, err error) (*mcp.CallToolResult, error) {

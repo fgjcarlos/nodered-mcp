@@ -2,7 +2,6 @@ package nodered
 
 import (
 	"encoding/json"
-	"reflect"
 )
 
 // Comparing two flow configurations, so a change can be reviewed before it is
@@ -19,6 +18,12 @@ type FlowChange struct {
 	Flow string `json:"flow,omitempty"`
 	// Label is carried for tabs, whose name is the only way to recognise them.
 	Label string `json:"label,omitempty"`
+	// Name is carried for the other nodes, when they have one.
+	Name string `json:"name,omitempty"`
+	// MovedOnly marks a changed object that differs only in its place or size
+	// on the canvas. Otherwise Properties lists what changed (issue #525).
+	MovedOnly  bool             `json:"movedOnly,omitempty"`
+	Properties []PropertyChange `json:"properties,omitempty"`
 }
 
 // FlowsDiff is the result of comparing two flow configurations.
@@ -65,10 +70,10 @@ func describe(item json.RawMessage) FlowChange {
 		label = meta.Name
 	}
 	c := FlowChange{ID: meta.ID, Type: meta.Type, Flow: meta.Z}
-	// Only carry a label where it identifies the object; for ordinary nodes the
-	// type and owning tab are more useful and the name is often empty anyway.
 	if meta.Type == "tab" || meta.Type == "subflow" {
 		c.Label = label
+	} else {
+		c.Name = meta.Name
 	}
 	return c
 }
@@ -92,9 +97,8 @@ func DiffFlows(before, after RawFlow) FlowsDiff {
 			diff.Removed = append(diff.Removed, describe(oldByID[id]))
 			continue
 		}
-		if !sameJSON(oldByID[id], newItem) {
-			// Describe the new version: that is the state to reason about.
-			diff.Changed = append(diff.Changed, describe(newItem))
+		if names := changedNames(oldByID[id], newItem); len(names) > 0 {
+			diff.Changed = append(diff.Changed, describeChange(oldByID[id], newItem, names))
 		}
 	}
 	for _, id := range newOrder {
@@ -105,15 +109,13 @@ func DiffFlows(before, after RawFlow) FlowsDiff {
 	return diff
 }
 
-// sameJSON compares two flow entries by value, ignoring runtime config metadata.
-func sameJSON(a, b json.RawMessage) bool {
+// changedNames names the properties that differ between two flow entries,
+// ignoring runtime config metadata. The entries come from indexByID, so both
+// are JSON objects.
+func changedNames(a, b json.RawMessage) []string {
 	var av, bv map[string]any
-	if err := json.Unmarshal(a, &av); err != nil {
-		return false
-	}
-	if err := json.Unmarshal(b, &bv); err != nil {
-		return false
-	}
+	_ = json.Unmarshal(a, &av)
+	_ = json.Unmarshal(b, &bv)
 	for _, entry := range []map[string]any{av, bv} {
 		// Node-RED adds _users only to global config nodes, not canvas nodes.
 		_, hasX := entry["x"]
@@ -122,9 +124,9 @@ func sameJSON(a, b json.RawMessage) bool {
 		case "tab", "subflow", "group":
 			continue
 		}
-		if (entry["z"] == nil || entry["z"] == "") && !(hasX && hasY) {
+		if (entry["z"] == nil || entry["z"] == "") && (!hasX || !hasY) {
 			delete(entry, "_users")
 		}
 	}
-	return reflect.DeepEqual(av, bv)
+	return changedProperties(av, bv)
 }

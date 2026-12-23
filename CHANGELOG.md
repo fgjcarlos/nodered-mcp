@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `diff_flows` lists which properties changed in each node, with the value
+  before and after. A long value, such as a function body, shows only the text
+  around the first difference. A node that only moved on the canvas is marked
+  `movedOnly`, and nodes now carry their `name`. The detail is limited to 50
+  nodes or 32 KiB, and the answer says when some is left out (#525).
+
 ### Changed
 
 - `get_runtime_info` no longer requests `GET /diagnostics`, whose answer it

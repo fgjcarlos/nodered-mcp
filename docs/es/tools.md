@@ -586,8 +586,41 @@ Ejemplos de peticiones:
 | `get_node_status` | `/comms` WebSocket | read | Los nodos group, comment y tab se omiten (no publican estado); un nodo que el tail nunca vio se informa como `no status` |
 | `set_flows_state` | `POST /flows/state` | write | Requiere `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
-| `diff_flows` | local + `GET /flows` | read | Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
+| `diff_flows` | local + `GET /flows` | read | Lista las propiedades que cambiaron en cada nodo, consulta [Leer una comparación](#leer-una-comparación). Ignora el metadato de ejecución `_users` de los nodos de configuración globales |
 | `restore_backup` | `POST /flows` | write | Primero se valida estructuralmente la copia de seguridad; `force=true` omite solo las comprobaciones estructurales, no la validación de sintaxis de funciones |
+
+### Leer una comparación
+
+`diff_flows` lista los nodos añadidos, eliminados y cambiados. De cada nodo
+cambiado lista también las propiedades que difieren:
+
+```json
+{
+  "changed": [
+    {
+      "id": "f1", "type": "function", "flow": "t1", "name": "Parse",
+      "properties": [
+        {
+          "name": "func",
+          "before": "…payload);\nreturn msg;",
+          "after": "…payload);\nnode.warn(msg);\nreturn msg;",
+          "excerpt": true, "line": 12
+        },
+        {"name": "outputs", "before": 1, "after": 2}
+      ]
+    },
+    {"id": "d1", "type": "debug", "flow": "t1", "movedOnly": true}
+  ]
+}
+```
+
+- Falta `before` cuando la propiedad se añadió, y `after` cuando se eliminó.
+- `excerpt` marca un valor de más de 200 caracteres. Solo se muestra el texto
+  alrededor de la primera diferencia, `line` dice dónde está y `more` significa
+  que el cambio sigue más allá.
+- `movedOnly` marca un nodo que solo cambió de sitio o de tamaño en el lienzo.
+- Las propiedades se listan para un máximo de 50 nodos o 32 KiB. La respuesta
+  dice cuántos nodos cambiados aparecen sin ellas.
 
 ## Ciclo de vida del ayudante de contexto
 

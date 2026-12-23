@@ -599,7 +599,12 @@ func (s *Server) registerTools() {
 	diffFlows := mcp.NewTool("diff_flows",
 		mcp.WithDescription(
 			"Compare two flow configurations and report what differs: which nodes were "+
-				"added, removed, or changed.\n\n"+
+				"added, removed, or changed, and which properties changed in each node.\n\n"+
+				"Each property shows its value before and after; one that was added or "+
+				"removed shows only the side that has it. A long value, such as a function "+
+				"body, is marked \"excerpt\" and shows only the text around the first "+
+				"difference, with its line; \"more\" means the change goes on after it. "+
+				"\"movedOnly\" marks a node that only changed place or size on the canvas.\n\n"+
 				"Since a backup is taken before every write, this answers \"what did that "+
 				"last change actually do\" without reading two full configurations. Use "+
 				"\"current\" for the live configuration and a backup name from list_backups "+

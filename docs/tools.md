@@ -548,8 +548,42 @@ Example requests:
 | `get_node_status` | `/comms` WebSocket | read | Group, comment and tab nodes are left out (they publish no status); a node the tail never saw is reported as `no status` |
 | `set_flows_state` | `POST /flows/state` | write | Requires `settings.runtimeState.enabled: true` |
 | `list_backups` | local | read | |
-| `diff_flows` | local + `GET /flows` | read | Ignores runtime `_users` metadata on global config nodes |
+| `diff_flows` | local + `GET /flows` | read | Lists the properties that changed in each node, see [Reading a diff](#reading-a-diff). Ignores runtime `_users` metadata on global config nodes |
 | `restore_backup` | `POST /flows` | write | The backup is structurally validated first; `force=true` skips structural checks only, not function syntax validation |
+
+### Reading a diff
+
+`diff_flows` lists the added, removed and changed nodes. For each changed node
+it also lists the properties that differ:
+
+```json
+{
+  "changed": [
+    {
+      "id": "f1", "type": "function", "flow": "t1", "name": "Parse",
+      "properties": [
+        {
+          "name": "func",
+          "before": "…payload);\nreturn msg;",
+          "after": "…payload);\nnode.warn(msg);\nreturn msg;",
+          "excerpt": true, "line": 12
+        },
+        {"name": "outputs", "before": 1, "after": 2}
+      ]
+    },
+    {"id": "d1", "type": "debug", "flow": "t1", "movedOnly": true}
+  ]
+}
+```
+
+- `before` is missing when the property was added, and `after` when it was
+  removed.
+- `excerpt` marks a value of more than 200 characters. Only the text around
+  the first difference is shown, `line` says where that is, and `more` means
+  that the change goes on after it.
+- `movedOnly` marks a node that only changed its place or size on the canvas.
+- Properties are listed for up to 50 nodes or 32 KiB. The answer says how many
+  changed nodes are listed without them.
 
 ## Context helper lifecycle
 
