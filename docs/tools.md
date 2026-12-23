@@ -541,7 +541,7 @@ Example requests:
 | `get_flows_state` | `GET /flows/state` | read | Requires Node-RED ≥3.0.0; not gated by `runtimeState` |
 | `get_context` | `GET /context/...` | read | Returns a JSON array of `{key, value, store}` records. With `key`, reads the default store; without it, lists all stores. No values: `[]`. |
 | `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Temporary helper; Node-RED 2.0.0 or later, global or flow scope. Keys containing `.` or `[` require `path: true`. |
-| `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects. Each message carries its own `receivedAt`: the message's own timestamp when the flow stamped `msg.timestamp`, otherwise its arrival time |
+| `get_debug_messages` | `/comms` WebSocket | read | Buffer of 500, reconnects. Each message carries its own `receivedAt`, the time it arrived; pass the last one as `since` to get only what came after it. A `msg.timestamp` set by the flow is in `data` when the debug node shows the complete message |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
 | `get_runtime_info` | companion to `get_diagnostics` | read | MCP server view of the runtime |

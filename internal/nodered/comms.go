@@ -46,6 +46,7 @@ const (
 
 // DebugMessage is one entry as it appeared in the debug sidebar. Data is kept
 // opaque: its shape is Node-RED's, varies by node, and grows between versions.
+// ReceivedAt is always the arrival time, because since filters by it.
 type DebugMessage struct {
 	ReceivedAt time.Time       `json:"receivedAt"`
 	Data       json.RawMessage `json:"data"`

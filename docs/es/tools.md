@@ -579,7 +579,7 @@ Ejemplos de peticiones:
 | `get_flows_state` | `GET /flows/state` | read | Requiere Node-RED ≥3.0.0; no depende de `runtimeState` |
 | `get_context` | `GET /context/...` | read | Devuelve un arreglo JSON de registros `{key, value, store}`. Con `key`, consulta el almacén predeterminado; sin `key`, lista todos. Si no hay valores, devuelve `[]`. |
 | `set_context` | `GET /flows`, `POST /flows`, `POST /inject/:id`, `GET /context/node/...` | write | Ayudante temporal en Node-RED 2.0.0 o posterior; ámbito global o de flujo. Las claves con `.` o `[` requieren `path: true`. |
-| `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta. Cada mensaje lleva su propio `receivedAt`: la marca del propio mensaje cuando el flujo definió `msg.timestamp`, si no su hora de llegada |
+| `get_debug_messages` | `/comms` WebSocket | read | Búfer de 500, se reconecta. Cada mensaje lleva su propio `receivedAt`, la hora a la que llegó; pasa el último como `since` para obtener solo lo posterior. Un `msg.timestamp` definido por el flujo está en `data` cuando el nodo debug muestra el mensaje completo |
 | `get_runtime_logs` | journal / stream | read | |
 | `list_plugins` | `GET /plugins` | read | editor-api |
 | `get_runtime_info` | complemento de `get_diagnostics` | read | Vista del servidor MCP sobre el runtime |
