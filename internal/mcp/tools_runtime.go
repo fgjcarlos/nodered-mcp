@@ -605,16 +605,11 @@ func (s *Server) handleSetFlows(ctx context.Context, req mcp.CallToolRequest) (*
 	// stricter than the runtime — and nothing reaches the unchecked path
 	// by accident.
 	force := req.GetBool("force", false)
-	var diff nodered.FlowsDiff
-	switch {
-	case isDryRun(req):
-		diff, err = s.nrClient.PreviewSetFlows(ctx, flows, !force)
-	case force:
-		err = s.nrClient.SetFlowsUnchecked(ctx, flows)
-	default:
-		err = s.nrClient.SetFlows(ctx, flows)
+	deploy := s.nrClient.SetFlows
+	if force {
+		deploy = s.nrClient.SetFlowsUnchecked
 	}
-	if err != nil {
+	if err := deploy(ctx, flows); err != nil {
 		slog.Error("set_flows failed", "error", err)
 		if res, refused := configValidationResult(err,
 			"Fix the references and deploy again, or pass force=true to deploy this "+
@@ -623,14 +618,11 @@ func (s *Server) handleSetFlows(ctx context.Context, req mcp.CallToolRequest) (*
 		}
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	if isDryRun(req) {
-		return dryRunResult(diff, dryRunForceNotice(force))
-	}
 	notice := ""
 	if force {
 		notice = " The configuration was deployed WITHOUT validating its references, as force=true asked."
 	}
-	return mcp.NewToolResultText("Flows deployed (a backup was taken first)." + notice), nil
+	return writeResult(ctx, "Flows deployed (a backup was taken first)."+notice, dryRunForceNotice(force))
 }
 
 // handleSearchNodes queries the public npm registry for node-red-* modules.

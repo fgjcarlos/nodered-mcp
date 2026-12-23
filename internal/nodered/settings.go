@@ -124,6 +124,9 @@ func (c *Client) setFlows(ctx context.Context, flows []json.RawMessage, validate
 	if err != nil {
 		return err
 	}
+	if dry, err := c.recordWrite(ctx, replaceAll(flows)); dry {
+		return err
+	}
 	if _, err := c.snapshotFlows(ctx); err != nil {
 		return err
 	}

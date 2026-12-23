@@ -11,17 +11,13 @@ import (
 )
 
 // dryRunArg is the optional argument of the write tools that can report what
-// they would change instead of changing it (issue #524).
+// they would change instead of changing it (issues #524 and #532).
 const dryRunArg = "dry_run"
 
 func withDryRun() mcp.ToolOption {
 	return mcp.WithBoolean(dryRunArg,
-		mcp.Description("Set to true to see what this call would change, without deploying anything or taking a backup. "+
-			"It runs the same checks as the real write and returns the same error, or the difference with the live "+
-			"configuration in the format of diff_flows. Defaults to false."))
+		mcp.Description("Preview the change in the format of diff_flows, with the checks and errors of the real write, without deploying or saving a backup. Default false."))
 }
-
-func isDryRun(req mcp.CallToolRequest) bool { return req.GetBool(dryRunArg, false) }
 
 // withDryRunPolicy routes a dry run past the policy for writes: it only reads,
 // so it is retried and bounded like a read, and a failure is never reported as
@@ -32,7 +28,9 @@ func isDryRun(req mcp.CallToolRequest) bool { return req.GetBool(dryRunArg, fals
 // runtime of someone who asked for the opposite.
 func (s *Server) withDryRunPolicy(tool mcp.Tool, handler server.ToolHandlerFunc) server.ToolHandlerFunc {
 	write := s.withTimeoutAttempts(tool.Name, handler, 1)
-	preview := s.withTimeoutRetry(tool.Name, handler)
+	preview := s.withTimeoutRetry(tool.Name, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return handler(nodered.WithDryRun(ctx), req) // a fresh one for each attempt
+	})
 	_, supported := tool.InputSchema.Properties[dryRunArg]
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if req.GetArguments()[dryRunArg] == nil {
@@ -54,11 +52,16 @@ func (s *Server) withDryRunPolicy(tool mcp.Tool, handler server.ToolHandlerFunc)
 	}
 }
 
-// dryRunResult reports what a write would change. notes are added at the end.
-func dryRunResult(diff nodered.FlowsDiff, notes string) (*mcp.CallToolResult, error) {
+// writeResult is the answer of a write that succeeded: message, or the
+// difference it would make when ctx is a dry run. dryRunNotes go after it.
+func writeResult(ctx context.Context, message, dryRunNotes string) (*mcp.CallToolResult, error) {
+	diff, dry := nodered.DryRunDiff(ctx)
+	if !dry {
+		return mcp.NewToolResultText(message), nil
+	}
 	const done = "Dry run: nothing was deployed and no backup was taken. "
 	if diff.Empty() {
-		return mcp.NewToolResultText(done + "This write would not change the live configuration." + notes), nil
+		return mcp.NewToolResultText(done + "This write would not change the live configuration." + dryRunNotes), nil
 	}
 	summary := fmt.Sprintf("This write would make %d difference(s) in the live configuration: %d added, %d removed, %d changed. "+
 		"If the configuration changes before the real write, the result can be different.",
@@ -67,7 +70,7 @@ func dryRunResult(diff nodered.FlowsDiff, notes string) (*mcp.CallToolResult, er
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("encoding diff: %v", err)), nil
 	}
-	return mcp.NewToolResultText(done + summary + out + notes), nil
+	return mcp.NewToolResultText(done + summary + out + dryRunNotes), nil
 }
 
 // dryRunForceNotice says that force skipped the reference checks here too.

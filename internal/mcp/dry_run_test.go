@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/fgjcarlos/nodered-mcp/internal/nodered"
 )
 
 const dryRunConfig = `[
@@ -72,15 +74,75 @@ func (f *dryRunRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/flow/global":
+		f.serveGlobal(w, r)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
 }
 
+// serveGlobal mirrors getFlow("global") and updateFlow("global") of
+// @node-red/runtime/lib/flows/index.js.
+func (f *dryRunRuntime) serveGlobal(w http.ResponseWriter, r *http.Request) {
+	type object = map[string]any
+	var tabs, global, subflows []object
+	owned := map[any][]object{}
+	isTab := map[any]bool{}
+	for _, raw := range f.flows {
+		var n object
+		_ = json.Unmarshal(raw, &n)
+		switch {
+		case n["type"] == "tab":
+			isTab[n["id"]] = true
+			tabs = append(tabs, n)
+		case n["type"] == "subflow":
+			subflows = append(subflows, n)
+		case n["z"] == nil:
+			n["_users"] = []string{}
+			global = append(global, n)
+		default:
+			owned[n["z"]] = append(owned[n["z"]], n)
+		}
+	}
+	if r.Method == http.MethodGet {
+		for _, sf := range subflows {
+			sf["nodes"] = owned[sf["id"]]
+		}
+		_ = json.NewEncoder(w).Encode(object{"id": "global", "subflows": subflows, "configs": global})
+		return
+	}
+	next := tabs
+	for id := range isTab {
+		next = append(next, owned[id]...)
+	}
+	var body struct{ Subflows, Configs []object }
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	next = append(next, body.Configs...)
+	for _, sf := range body.Subflows {
+		members, _ := sf["nodes"].([]any)
+		for _, member := range members {
+			next = append(next, member.(object))
+		}
+		delete(sf, "nodes")
+		next = append(next, sf)
+	}
+	f.flows = nil
+	for _, n := range next {
+		raw, _ := json.Marshal(n)
+		f.flows = append(f.flows, raw)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func dryRunServer(t *testing.T) (*Server, *dryRunRuntime, string) {
 	t.Helper()
+	return dryRunServerWith(t, dryRunConfig)
+}
+
+func dryRunServerWith(t *testing.T, config string) (*Server, *dryRunRuntime, string) {
+	t.Helper()
 	runtime := &dryRunRuntime{}
-	if err := json.Unmarshal([]byte(dryRunConfig), &runtime.flows); err != nil {
+	if err := json.Unmarshal([]byte(config), &runtime.flows); err != nil {
 		t.Fatal(err)
 	}
 	s, dir := serverWithMockAndBackups(t, runtime.ServeHTTP)
@@ -152,36 +214,159 @@ func TestDryRunMatchesTheWrite(t *testing.T) {
 			s, runtime, dir := dryRunServer(t)
 			writeTestBackup(t, dir, "saved.json", `[{"id":"z","type":"tab","label":"Saved"}]`)
 
-			tt.args["dry_run"] = true
-			preview, isError := callRegistered(t, s, tt.tool, tt.args)
-			if isError || !strings.HasPrefix(preview, "Dry run: nothing was deployed") {
-				t.Fatalf("dry run = %q", preview)
-			}
-			assertUntouched(t, runtime, dir, 1)
-			block := jsonBlock(t, preview)
-			for _, id := range tt.want {
-				if !strings.Contains(block, `"id": "`+id+`"`) {
-					t.Errorf("%s is missing in %s", id, block)
-				}
-			}
-			if got := strings.Count(block, `"id"`); got != len(tt.want) {
-				t.Errorf("%d entries, want %d: %s", got, len(tt.want), block)
-			}
-
-			writeTestBackup(t, dir, "before.json", dryRunConfig)
-			tt.args["dry_run"] = false
-			if text, isError := callRegistered(t, s, tt.tool, tt.args); isError {
-				t.Fatalf("write = %q", text)
-			}
-			if len(runtime.writes) != 1 {
-				t.Fatalf("writes = %v, want one", runtime.writes)
-			}
-			after, _ := callRegistered(t, s, "diff_flows", map[string]any{"from": "before.json"})
-			if got := jsonBlock(t, after); got != block {
-				t.Errorf("the write made\n%s\nand the dry run announced\n%s", got, block)
-			}
+			assertDryRunMatches(t, s, runtime, dir, dryRunConfig, tt.tool, tt.args, tt.want, 1)
 		})
 	}
+}
+
+// assertDryRunMatches makes a dry run and then the write, and compares what the
+// first announced with what diff_flows reports. want holds the ids of the
+// objects in the difference, and writes the requests the real write sends.
+func assertDryRunMatches(t *testing.T, s *Server, runtime *dryRunRuntime, dir, config, tool string, args map[string]any, want []string, writes int) string {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args["dry_run"] = true
+	preview, isError := callRegistered(t, s, tool, args)
+	if isError || !strings.HasPrefix(preview, "Dry run: nothing was deployed") {
+		t.Fatalf("dry run = %q", preview)
+	}
+	assertUntouched(t, runtime, dir, len(files))
+	block := jsonBlock(t, preview)
+	var diff nodered.FlowsDiff
+	if err := json.Unmarshal([]byte(block), &diff); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, change := range slices.Concat(diff.Added, diff.Removed, diff.Changed) {
+		got = append(got, change.ID)
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(slices.Values(want)); !slices.Equal(got, want) {
+		t.Errorf("the difference has %v, want %v: %s", got, want, block)
+	}
+
+	writeTestBackup(t, dir, "before.json", config)
+	args["dry_run"] = false
+	if text, isError := callRegistered(t, s, tool, args); isError {
+		t.Fatalf("write = %q", text)
+	}
+	if len(runtime.writes) != writes {
+		t.Fatalf("writes = %v, want %d", runtime.writes, writes)
+	}
+	after, _ := callRegistered(t, s, "diff_flows", map[string]any{"from": "before.json"})
+	if got := jsonBlock(t, after); got != block {
+		t.Errorf("the write made\n%s\nand the dry run announced\n%s", got, block)
+	}
+	return preview
+}
+
+// dryRunSubflows uses sf, with two outputs, in both tabs and inside outer.
+const dryRunSubflows = `[
+	{"id":"t1","type":"tab","label":"One"},
+	{"id":"t2","type":"tab","label":"Two"},
+	{"id":"sf","type":"subflow","name":"Split","in":[],"out":[{"wires":[{"id":"m","port":0}]},{"wires":[{"id":"m","port":0}]}]},
+	{"id":"m","type":"function","z":"sf","func":"return msg;","x":1,"y":1,"wires":[[]]},
+	{"id":"outer","type":"subflow","name":"Outer","in":[],"out":[]},
+	{"id":"nested","type":"subflow:sf","z":"outer","x":1,"y":1,"wires":[[],["od"]]},
+	{"id":"od","type":"debug","z":"outer","x":2,"y":1,"wires":[]},
+	{"id":"unused","type":"subflow","name":"Unused","in":[],"out":[]},
+	{"id":"um","type":"debug","z":"unused","x":1,"y":1,"wires":[]},
+	{"id":"i1","type":"subflow:sf","z":"t1","x":1,"y":1,"wires":[["d1"],["d1"]]},
+	{"id":"d1","type":"debug","z":"t1","x":2,"y":1,"wires":[]},
+	{"id":"i2","type":"subflow:sf","z":"t2","x":1,"y":1,"wires":[[],["d2"]]},
+	{"id":"d2","type":"debug","z":"t2","x":2,"y":1,"wires":[]},
+	{"id":"broker","type":"mqtt-broker","name":"global"}
+]`
+
+const oneOutput = `{"id":"sf","type":"subflow","name":"Split","in":[],"out":[{"wires":[{"id":"m","port":0}]}],
+	"nodes":[{"id":"m","type":"function","z":"sf","func":"return msg;","x":1,"y":1,"wires":[[]]}]}`
+
+// Issue #532: the same promise for the tools that change one node, one tab or
+// one subflow.
+func TestDryRunOfGranularToolsMatchesTheWrite(t *testing.T) {
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+		want       []string
+		writes     int
+	}{
+		{"add_node", "add_node", map[string]any{"flow_id": "t1", "node": map[string]any{"id": "n", "type": "debug", "x": 1, "y": 2, "wires": []any{}}}, []string{"n"}, 1},
+		{"update_node", "update_node", map[string]any{"flow_id": "t1", "node_id": "d1", "properties": `{"name":"renamed"}`}, []string{"d1"}, 1},
+		{"delete_node", "delete_node", map[string]any{"flow_id": "t1", "node_id": "d1"}, []string{"d1", "i1"}, 1},
+		{"connect_nodes", "connect_nodes", map[string]any{"flow_id": "t2", "from_id": "i2", "port": 0, "to_id": "d2"}, []string{"i2"}, 1},
+		{"disable_flow", "disable_flow", map[string]any{"id": "t1"}, []string{"t1"}, 1},
+		{"enable_flow", "enable_flow", map[string]any{"id": "t1"}, []string{"t1"}, 1},
+		{"create_subflow", "create_subflow", map[string]any{"subflow": `{"id":"new","type":"subflow","name":"New","in":[],"out":[],"nodes":[{"id":"nm","type":"debug","z":"new","x":1,"y":1,"wires":[]}]}`}, []string{"new", "nm"}, 1},
+		{"update_subflow", "update_subflow", map[string]any{"id": "unused", "subflow": `{"id":"unused","type":"subflow","name":"Used","in":[],"out":[],"nodes":[]}`}, []string{"unused", "um"}, 1},
+		// The tabs and the definitions are two writes and one difference.
+		{"update_subflow with prune_wires", "update_subflow", map[string]any{"id": "sf", "subflow": oneOutput, "prune_wires": true}, []string{"sf", "i1", "i2", "nested"}, 2},
+		{"delete_subflow", "delete_subflow", map[string]any{"id": "unused"}, []string{"unused", "um"}, 1},
+		{"instantiate_subflow", "instantiate_subflow", map[string]any{"flow_id": "t1", "subflow_id": "sf", "params": map[string]any{"id": "i3"}}, []string{"i3"}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, runtime, dir := dryRunServerWith(t, dryRunSubflows)
+			assertDryRunMatches(t, s, runtime, dir, dryRunSubflows, tt.tool, tt.args, tt.want, tt.writes)
+		})
+	}
+}
+
+func TestDryRunOfGranularToolsReturnsTheErrorOfTheWrite(t *testing.T) {
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+		want       string
+	}{
+		{"add: duplicate id", "add_node", map[string]any{"flow_id": "t1", "node": map[string]any{"id": "d2", "type": "debug", "x": 1, "y": 2, "wires": []any{}}}, "already exists"},
+		{"add: denied type", "add_node", map[string]any{"flow_id": "t1", "node": map[string]any{"id": "n", "type": "exec", "x": 1, "y": 2, "wires": []any{}}}, "exec"},
+		{"update: no such node", "update_node", map[string]any{"flow_id": "t1", "node_id": "gone", "properties": `{"name":"x"}`}, "gone"},
+		{"delete: no such tab", "delete_node", map[string]any{"flow_id": "gone", "node_id": "d1"}, "404"},
+		{"connect: port past the outputs", "connect_nodes", map[string]any{"flow_id": "t1", "from_id": "i1", "port": 5, "to_id": "d1"}, "output"},
+		{"disable: no such tab", "disable_flow", map[string]any{"id": "gone"}, "404"},
+		{"create: id in use", "create_subflow", map[string]any{"subflow": oneOutput}, "already exists"},
+		{"update: wires on a lost port", "update_subflow", map[string]any{"id": "sf", "subflow": oneOutput}, "prune_wires"},
+		{"delete: in use", "delete_subflow", map[string]any{"id": "sf"}, "i1"},
+		{"instantiate: no such subflow", "instantiate_subflow", map[string]any{"flow_id": "t1", "subflow_id": "gone"}, "gone"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, runtime, dir := dryRunServerWith(t, dryRunSubflows)
+			s.nrClient.SetNodePolicy(func(nodeType string) bool { return nodeType != "exec" })
+			write, isError := callRegistered(t, s, tt.tool, tt.args)
+			if !isError || !strings.Contains(write, tt.want) {
+				t.Fatalf("the write should be refused naming %q, got %q", tt.want, write)
+			}
+			tt.args["dry_run"] = true
+			if preview, isError := callRegistered(t, s, tt.tool, tt.args); !isError || preview != write {
+				t.Errorf("dry run = %q\nwrite = %q", preview, write)
+			}
+			assertUntouched(t, runtime, dir, 0)
+		})
+	}
+}
+
+func TestDryRunOfAGeneratedInstanceID(t *testing.T) {
+	s, runtime, dir := dryRunServerWith(t, dryRunSubflows)
+	args := map[string]any{"flow_id": "t1", "subflow_id": "sf", "dry_run": true}
+	text, isError := callRegistered(t, s, "instantiate_subflow", args)
+	if isError || !strings.Contains(text, "the real write will use a different one") {
+		t.Errorf("dry run = %q, want it to say that the id is not final", text)
+	}
+	args["params"] = map[string]any{"id": "mine"}
+	if text, _ := callRegistered(t, s, "instantiate_subflow", args); strings.Contains(text, "different one") {
+		t.Errorf("dry run with an id = %q", text)
+	}
+	assertUntouched(t, runtime, dir, 0)
+}
+
+func TestDryRunOfAnExistingWire(t *testing.T) {
+	s, runtime, dir := dryRunServerWith(t, dryRunSubflows)
+	text, isError := callRegistered(t, s, "connect_nodes", map[string]any{"flow_id": "t1", "from_id": "i1", "port": 0, "to_id": "d1", "dry_run": true})
+	if isError || !strings.Contains(text, "already wired") {
+		t.Errorf("dry run = %q", text)
+	}
+	assertUntouched(t, runtime, dir, 0)
 }
 
 func TestDryRunWithoutChanges(t *testing.T) {
@@ -277,7 +462,8 @@ func TestDryRunIsNeverIgnored(t *testing.T) {
 		value any
 		want  string
 	}{
-		{"delete_node", true, "delete_node has no dry_run argument"},
+		{"create_flow", true, "create_flow has no dry_run argument"},
+		{"import_flow", true, "import_flow has no dry_run argument"},
 		{"set_flows_state", "true", "set_flows_state has no dry_run argument"},
 		{"set_context", true, "set_context has no dry_run argument"},
 		{"inject_node", true, "inject_node has no dry_run argument"},

@@ -173,16 +173,11 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError("waiting for context helper lock: " + err.Error() + "; no action was started"), nil
 	}
 	defer s.ctxHelperMu.Unlock()
-	var diff nodered.FlowsDiff
-	switch {
-	case isDryRun(req):
-		diff, err = s.nrClient.PreviewRestoreFlows(ctx, content, !force)
-	case force:
-		err = s.nrClient.RestoreFlowsUnchecked(ctx, content)
-	default:
-		err = s.nrClient.RestoreFlows(ctx, content)
+	restore := s.nrClient.RestoreFlows
+	if force {
+		restore = s.nrClient.RestoreFlowsUnchecked
 	}
-	if err != nil {
+	if err := restore(ctx, content); err != nil {
 		slog.Error("restore_backup failed", "error", err, "backup", name)
 		if t, denied := deniedNodeType(err); denied {
 			return mcp.NewToolResultError(deniedBackupMessage(name, t)), nil
@@ -194,14 +189,13 @@ func (s *Server) handleRestoreBackup(ctx context.Context, req mcp.CallToolReques
 		}
 		return toolResultError(err, fmt.Sprintf("restoring: %v", err))
 	}
-	if isDryRun(req) {
-		return dryRunResult(diff, fmt.Sprintf("\n\nBackup: %q.", name)+dryRunForceNotice(force)+"\n\n"+backupRecoveryNotice)
-	}
 	notice := ""
 	if force {
 		notice = "\n\nThe backup was restored WITHOUT validating its references, as force=true asked."
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Restored flow config from %q (current state was backed up first).", name) + notice + "\n\n" + backupRecoveryNotice), nil
+	return writeResult(ctx,
+		fmt.Sprintf("Restored flow config from %q (current state was backed up first).", name)+notice+"\n\n"+backupRecoveryNotice,
+		fmt.Sprintf("\n\nBackup: %q.", name)+dryRunForceNotice(force)+"\n\n"+backupRecoveryNotice)
 }
 
 // prettyJSON indents raw JSON for display, falling back to the raw bytes if

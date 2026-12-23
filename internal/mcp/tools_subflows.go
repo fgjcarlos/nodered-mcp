@@ -77,7 +77,7 @@ func (s *Server) handleCreateSubflow(ctx context.Context, req mcp.CallToolReques
 		slog.Error("create_subflow failed", "error", err)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Subflow created (a backup was taken first).\n\n```json\n%s\n```", prettyJSON(created))), nil
+	return writeResult(ctx, fmt.Sprintf("Subflow created (a backup was taken first).\n\n```json\n%s\n```", prettyJSON(created)), "")
 }
 
 // handleUpdateSubflow replaces a subflow definition by id. The
@@ -102,7 +102,7 @@ func (s *Server) handleUpdateSubflow(ctx context.Context, req mcp.CallToolReques
 		slog.Error("update_subflow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Subflow %q updated (a backup was taken first).", id)), nil
+	return writeResult(ctx, fmt.Sprintf("Subflow %q updated (a backup was taken first).", id), "")
 }
 
 // handleDeleteSubflow removes a subflow definition.
@@ -119,7 +119,7 @@ func (s *Server) handleDeleteSubflow(ctx context.Context, req mcp.CallToolReques
 		slog.Error("delete_subflow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Subflow %q deleted (a backup was taken first).", id)), nil
+	return writeResult(ctx, fmt.Sprintf("Subflow %q deleted (a backup was taken first).", id), "")
 }
 
 // handleInstantiateSubflow adds a new instance of a subflow into a
@@ -159,10 +159,18 @@ func (s *Server) handleInstantiateSubflow(ctx context.Context, req mcp.CallToolR
 	if json.Unmarshal(node, &wired) == nil && len(wired.Wires) > 0 {
 		hint = ""
 	}
-	return mcp.NewToolResultText(fmt.Sprintf(
+	// The write generates another id, so the caller must not wire to this one.
+	generated := ""
+	var given struct {
+		ID string `json:"id"`
+	}
+	if _ = json.Unmarshal(params, &given); given.ID == "" {
+		generated = "\n\nThe instance id is generated, and the real write will use a different one. Pass an id in params to choose it."
+	}
+	return writeResult(ctx, fmt.Sprintf(
 		"Subflow instance added to flow %q (a backup was taken first).%s\n\n```json\n%s\n```",
 		flowID, hint, prettyJSON(node),
-	)), nil
+	), generated)
 }
 
 // subflowParam reads a "subflow" argument as either a JSON object

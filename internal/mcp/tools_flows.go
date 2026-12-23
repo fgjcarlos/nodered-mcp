@@ -208,13 +208,7 @@ func (s *Server) handleUpdateFlow(ctx context.Context, req mcp.CallToolRequest) 
 	}
 	slog.Debug("tool: update_flow", "id", id)
 
-	var diff nodered.FlowsDiff
-	if isDryRun(req) {
-		diff, err = s.nrClient.PreviewUpdateFlow(ctx, id, flow)
-	} else {
-		err = s.nrClient.UpdateFlow(ctx, id, flow)
-	}
-	if err != nil {
+	if err := s.nrClient.UpdateFlow(ctx, id, flow); err != nil {
 		if res, refused := configValidationResult(err,
 			"Fix the references and update again. The tab you are writing is judged in "+
 				"the context of the whole configuration, because a deployment installs "+
@@ -224,10 +218,7 @@ func (s *Server) handleUpdateFlow(ctx context.Context, req mcp.CallToolRequest) 
 		slog.Error("update_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	if isDryRun(req) {
-		return dryRunResult(diff, "")
-	}
-	return mcp.NewToolResultText(fmt.Sprintf("Flow %q updated (a backup was taken first).", id)), nil
+	return writeResult(ctx, fmt.Sprintf("Flow %q updated (a backup was taken first).", id), "")
 }
 
 // handleAddNode appends one node to a flow tab. The node argument accepts
@@ -257,11 +248,11 @@ func (s *Server) handleAddNode(ctx context.Context, req mcp.CallToolRequest) (*m
 	if json.Unmarshal(node, &added) == nil {
 		for _, targets := range added.Wires {
 			if len(targets) > 0 {
-				return mcp.NewToolResultText(message + "The node was added with its wires."), nil
+				return writeResult(ctx, message+"The node was added with its wires.", "")
 			}
 		}
 	}
-	return mcp.NewToolResultText(message + "Wire it up with connect_nodes."), nil
+	return writeResult(ctx, message+"Wire it up with connect_nodes.", "")
 }
 
 // handleUpdateNode merges properties into one node.
@@ -300,10 +291,10 @@ func (s *Server) handleUpdateNode(ctx context.Context, req mcp.CallToolRequest) 
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return mcp.NewToolResultText(fmt.Sprintf(
+	return writeResult(ctx, fmt.Sprintf(
 		"Node %q updated: %s. Every other property was left untouched (a backup was taken first).",
 		nodeID, strings.Join(keys, ", "),
-	)), nil
+	), "")
 }
 
 // handleDeleteNode removes one node and every reference to it.
@@ -322,10 +313,10 @@ func (s *Server) handleDeleteNode(ctx context.Context, req mcp.CallToolRequest) 
 		slog.Error("delete_node failed", "error", err, "flow_id", flowID, "node_id", nodeID)
 		return toolResultError(err, fmt.Sprintf("deleting node: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf(
+	return writeResult(ctx, fmt.Sprintf(
 		"Node %q deleted from flow %q, along with every reference to it (a backup was taken first).",
 		nodeID, flowID,
-	)), nil
+	), "")
 }
 
 // handleConnectNodes wires one node's output port to another node.
@@ -363,9 +354,9 @@ func (s *Server) handleConnectNodes(ctx context.Context, req mcp.CallToolRequest
 		slog.Error("connect_nodes failed", "error", err, "flow_id", flowID)
 		return toolResultError(err, fmt.Sprintf("connecting nodes: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf(
+	return writeResult(ctx, fmt.Sprintf(
 		"Wired %q output %d to %q (a backup was taken first).", fromID, int(port), toID,
-	)), nil
+	), "")
 }
 
 // handleDeleteFlow deletes a flow tab and all its nodes.
@@ -378,20 +369,11 @@ func (s *Server) handleDeleteFlow(ctx context.Context, req mcp.CallToolRequest) 
 	}
 	slog.Debug("tool: delete_flow", "id", id)
 
-	var diff nodered.FlowsDiff
-	if isDryRun(req) {
-		diff, err = s.nrClient.PreviewDeleteFlow(ctx, id)
-	} else {
-		err = s.nrClient.DeleteFlow(ctx, id)
-	}
-	if err != nil {
+	if err := s.nrClient.DeleteFlow(ctx, id); err != nil {
 		slog.Error("delete_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	if isDryRun(req) {
-		return dryRunResult(diff, "\n\n"+backupRecoveryNotice)
-	}
-	return mcp.NewToolResultText(fmt.Sprintf("Flow %q deleted (a backup was taken first).", id) + "\n\n" + backupRecoveryNotice), nil
+	return writeResult(ctx, fmt.Sprintf("Flow %q deleted (a backup was taken first).", id)+"\n\n"+backupRecoveryNotice, "\n\n"+backupRecoveryNotice)
 }
 
 // handleValidateFlow runs structural checks and advisory semantic checks
@@ -474,7 +456,7 @@ func (s *Server) handleDisableFlow(ctx context.Context, req mcp.CallToolRequest)
 		slog.Error("disable_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Flow %q disabled (a backup was taken first).", id)), nil
+	return writeResult(ctx, fmt.Sprintf("Flow %q disabled (a backup was taken first).", id), "")
 }
 
 // handleEnableFlow re-enables a previously disabled flow tab.
@@ -491,7 +473,7 @@ func (s *Server) handleEnableFlow(ctx context.Context, req mcp.CallToolRequest) 
 		slog.Error("enable_flow failed", "error", err, "id", id)
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Flow %q enabled (a backup was taken first).", id)), nil
+	return writeResult(ctx, fmt.Sprintf("Flow %q enabled (a backup was taken first).", id), "")
 }
 
 // handleInjectNode triggers an inject node, optionally with a custom

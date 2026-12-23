@@ -105,6 +105,10 @@ func (c *Client) deployFlowUpdatesOn(ctx context.Context, snap *flowSnapshot, ch
 	if err != nil {
 		return err
 	}
+	if d := dryRunFrom(ctx); d != nil {
+		d.record(snap.flows, next)
+		return nil
+	}
 	if _, err := c.saveFlowSnapshot(snap.raw); err != nil {
 		return err
 	}
