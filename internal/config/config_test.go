@@ -247,6 +247,45 @@ func TestLoad_NodeRedURL_RejectsNonHTTPSchemes(t *testing.T) {
 	}
 }
 
+// A malformed NODERED_URL can carry credentials anywhere, not only where a
+// well-formed URL has them, and MCP clients keep the startup error in a log.
+func TestLoad_NodeRedURL_ErrorsNeverShowCredentials(t *testing.T) {
+	cases := []struct {
+		name, value, want string
+	}{
+		{"other scheme", "ftp://admin:s3cret@host/", `got "ftp"`},
+		{"other scheme with query", "ftp://host/?token=s3cret", `got "ftp"`},
+		{"no scheme", "admin:s3cret@host:1880", "http or https scheme"},
+		{"no slashes", "http:admin:s3cret@host", "must include a host"},
+		{"one slash", "http:/admin:s3cret@host", "must include a host"},
+		{"no host", "http://admin:s3cret@", "must include a host"},
+		{"no host with query", "http://?token=s3cret", "must include a host"},
+		{"bad port", "http://admin:s3cret@host:bad", "not a valid URL"},
+		{"slash in password", "http://admin:s3/cret@host", "not a valid URL"},
+		{"bad escape in password", "http://admin:s3cret%zz@host", "not a valid URL"},
+		{"space in password", "http://admin:s3 cret@host", "not a valid URL"},
+		{"leading space", " http://admin:s3cret@host", "not a valid URL"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("NODERED_URL", tc.value)
+			_, err := Load()
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "NODERED_URL") || !strings.Contains(msg, tc.want) {
+				t.Errorf("want NODERED_URL and %q in: %s", tc.want, msg)
+			}
+			for _, secret := range []string{"s3", "cret", "admin", "%zz"} {
+				if strings.Contains(msg, secret) {
+					t.Errorf("the error shows %q: %s", secret, msg)
+				}
+			}
+		})
+	}
+}
+
 // TestLoad_HTTPMaxBody_Default covers issue #86: with no env var set,
 // the HTTP body cap must default to 32 MiB — generous enough for the
 // largest legitimate MCP request, tight enough to make a memory
