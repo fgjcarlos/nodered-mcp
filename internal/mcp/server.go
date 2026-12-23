@@ -372,7 +372,7 @@ func (s *Server) addWriteTool(tool mcp.Tool, handler server.ToolHandlerFunc) {
 			return write(ctx, req)
 		}
 	}
-	s.mcpServer.AddTool(tool, s.withTimeoutAttempts(tool.Name, handler, 1))
+	s.mcpServer.AddTool(tool, s.withDryRunPolicy(tool, handler))
 	s.tools = append(s.tools, tool)
 }
 

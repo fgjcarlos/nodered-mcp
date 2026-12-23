@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -61,6 +62,7 @@ func TestNodeRed(t *testing.T) {
 				{"inject and debug", testInjectAndDebug},
 				{"context", testContext},
 				{"backup and restore", testBackupAndRestore},
+				{"dry run", testDryRun},
 			} {
 				if !t.Run(scenario.name, func(t *testing.T) { scenario.run(t, s) }) {
 					return
@@ -184,6 +186,43 @@ func testBackupAndRestore(t *testing.T, s *session) {
 	}
 	if text := s.call(t, "diff_flows", map[string]any{"from": backups[0].Name}); !strings.Contains(text, "are identical") {
 		t.Errorf("diff with the restored backup = %s, want none", text)
+	}
+}
+
+// testDryRun previews each write, makes it, and compares the preview with what
+// the write did. It replaces the whole configuration, so it runs last.
+func testDryRun(t *testing.T, s *session) {
+	for _, write := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"update_flow", map[string]any{"id": s.tab, "flow": `{"id":"` + s.tab + `","label":"E2E","nodes":[
+			{"id":"e2e-inject","type":"inject","z":"` + s.tab + `","name":"tick","props":[{"p":"payload"}],"payload":"","payloadType":"date","repeat":"","once":false,"x":100,"y":100,"wires":[["e2e-new"]]},
+			{"id":"e2e-new","type":"debug","z":"` + s.tab + `","name":"","x":250,"y":100,"wires":[]}
+		]}`}},
+		{"set_flows", map[string]any{"flows": `[
+			{"id":"` + s.tab + `","type":"tab","label":"Renamed"},
+			{"id":"e2e-new","type":"debug","z":"` + s.tab + `","name":"","x":300,"y":100,"wires":[]},
+			{"id":"e2e-tab2","type":"tab","label":"Second"},
+			{"id":"e2e-group","type":"group","z":"e2e-tab2","name":"g","style":{},"nodes":["e2e-other"],"x":14,"y":19,"w":200,"h":82},
+			{"id":"e2e-other","type":"comment","z":"e2e-tab2","g":"e2e-group","name":"c","info":"","x":100,"y":60,"wires":[]}
+		]`}},
+		{"delete_flow", map[string]any{"id": "e2e-tab2"}},
+		{"restore_backup", map[string]any{"backup": "latest"}},
+	} {
+		saved := s.call(t, "list_backups", nil)
+		var preview, change json.RawMessage
+		dryRun := maps.Clone(write.args)
+		dryRun["dry_run"] = true
+		s.callJSON(t, write.tool, dryRun, &preview)
+		if now := s.call(t, "list_backups", nil); now != saved {
+			t.Errorf("the dry run of %s changed the backups: %s, want %s", write.tool, now, saved)
+		}
+		s.call(t, write.tool, write.args)
+		s.callJSON(t, "diff_flows", map[string]any{"from": "latest"}, &change)
+		if string(preview) != string(change) {
+			t.Errorf("%s made\n%s\nand its dry run announced\n%s", write.tool, change, preview)
+		}
 	}
 }
 

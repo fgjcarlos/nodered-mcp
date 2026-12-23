@@ -8,6 +8,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `dry_run=true` in `update_flow`, `delete_flow`, `set_flows` and
+  `restore_backup` reports what the write would change, in the format of
+  `diff_flows`, without deploying anything or saving a backup. It makes the
+  same checks as the write and returns the same error. The other write tools
+  refuse the argument instead of ignoring it (#524).
 - `diff_flows` lists which properties changed in each node, with the value
   before and after. A long value, such as a function body, shows only the text
   around the first difference. A node that only moved on the canvas is marked

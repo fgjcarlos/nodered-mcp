@@ -65,16 +65,22 @@ func flowTabNotFound(id string) error {
 // deployFlowUpdate replaces only the owning tab's entries. PUT /flow/:id
 // appends the tab in Node-RED; a revision-checked partial deployment does not.
 func (c *Client) deployFlowUpdate(ctx context.Context, id string, flow RawFlow) error {
-	snap, err := c.readFlowSnapshot(ctx)
+	snap, err := c.readFlowUpdateBase(ctx, flow)
 	if err != nil {
 		return err
 	}
+	return c.deployFlowUpdateOn(ctx, id, flow, snap, true)
+}
+
+// readFlowUpdateBase reads the configuration a tab is about to be replaced in.
+func (c *Client) readFlowUpdateBase(ctx context.Context, flow RawFlow) (*flowSnapshot, error) {
+	snap, err := c.readFlowSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
 	// The whole tab is judged, as UpdateFlow judges it; a subflow instance
 	// in it runs a definition that lives in the configuration, not the tab.
-	if err := c.deniedSubflowInstance(flow, snap.flows); err != nil {
-		return err
-	}
-	return c.deployFlowUpdateOn(ctx, id, flow, snap, true)
+	return snap, c.deniedSubflowInstance(flow, snap.flows)
 }
 
 // deployFlowUpdateOn deploys the tab on the snapshot the document was built
@@ -90,21 +96,36 @@ type tabUpdate struct {
 	flow RawFlow
 }
 
-// deployFlowUpdatesOn replaces every tab's entries in the snapshot's array
-// cumulatively, judges each tab as the single-tab path judges it, then takes
-// one backup and posts one revision-checked deployment. Deploying the tabs
-// together is what keeps a failed prune atomic: the runtime never ends up
-// with only some of the tabs trimmed.
+// deployFlowUpdatesOn applies the tabs to the snapshot, then takes one backup
+// and posts one revision-checked deployment. Deploying the tabs together is
+// what keeps a failed prune atomic: the runtime never ends up with only some
+// of the tabs trimmed.
 func (c *Client) deployFlowUpdatesOn(ctx context.Context, snap *flowSnapshot, checkTabTypes bool, updates []tabUpdate) error {
+	next, err := c.applyFlowUpdates(ctx, snap, checkTabTypes, updates)
+	if err != nil {
+		return err
+	}
+	if _, err := c.saveFlowSnapshot(snap.raw); err != nil {
+		return err
+	}
+	return c.do(ctx, "POST", "/flows", revisionedFlows{Rev: snap.rev, Flows: next}, nil, apiV2, func(r *http.Request) {
+		r.Header.Set("Node-RED-Deployment-Type", "flows")
+	})
+}
+
+// applyFlowUpdates replaces every tab's entries in the snapshot's array
+// cumulatively, judging each tab as the single-tab path judges it, and returns
+// the configuration to deploy.
+func (c *Client) applyFlowUpdates(ctx context.Context, snap *flowSnapshot, checkTabTypes bool, updates []tabUpdate) ([]json.RawMessage, error) {
 	next := snap.flows
 	for _, u := range updates {
 		var err error
 		next, err = replaceFlowEntries(next, u.id, u.flow)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := validateDeployedTab(next, u.id, u.flow); err != nil {
-			return err
+			return nil, err
 		}
 		// Issue #334: this deploy posts the whole array, so the rules that
 		// need the whole configuration are applied to it as well — but only
@@ -113,20 +134,15 @@ func (c *Client) deployFlowUpdatesOn(ctx context.Context, snap *flowSnapshot, ch
 		// not the caller's to answer for: refusing it would make the tab
 		// impossible to repair.
 		if err := validateTabEntries(next, u.id); err != nil {
-			return err
+			return nil, err
 		}
 		if checkTabTypes {
 			if err := c.validateRegisteredNodeTypes(ctx, u.flow, next); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	if _, err := c.saveFlowSnapshot(snap.raw); err != nil {
-		return err
-	}
-	return c.do(ctx, "POST", "/flows", revisionedFlows{Rev: snap.rev, Flows: next}, nil, apiV2, func(r *http.Request) {
-		r.Header.Set("Node-RED-Deployment-Type", "flows")
-	})
+	return next, nil
 }
 
 // flowEntry rejects ambiguous flat configurations rather than deploying a
