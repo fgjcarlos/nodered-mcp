@@ -79,7 +79,7 @@ in the error.
 | Variable | Default | Flag | Description |
 |---|---|---|---|
 | `NODERED_BACKUP_DIR` | `backups` | — | Where snapshots are written. Relative paths resolve against the MCP process's working directory. |
-| `NODERED_BACKUP_KEEP` | `50` | — | Rolling window of backups retained after each new snapshot; the first successful snapshot of the active client process/session is also retained (so `1` may keep two). `0` disables pruning entirely |
+| `NODERED_BACKUP_KEEP` | `50` | — | Rolling window of backups retained after each new snapshot; the first successful snapshot of the active client process/session is also retained (so `1` may keep two), and `set_context` may add one more until the next edit. `0` disables pruning entirely |
 
 When connecting to [several Node-RED instances](clients.md#several-node-red-instances),
 set a different absolute backup directory for each MCP server. Servers that

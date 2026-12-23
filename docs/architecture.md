@@ -312,9 +312,12 @@ persisted flow configuration.
 
 - Directory: env `NODERED_BACKUP_DIR` (default `./backups` or OS temp; the
   container image sets it to `/var/lib/nodered-mcp/backups`).
+- A snapshot with the same flows as the newest one is not written again; the
+  newest is reused.
 - Retention: the newest `NODERED_BACKUP_KEEP` snapshots are kept (default
   50; `0` disables pruning), plus the first successfully written snapshot of
-  each active client process/session. Thus `1` may retain two files. Pruning
+  each active client process/session. Thus `1` may retain two files. The
+  snapshot of `set_context` may add one more until the next edit. Pruning
   never blocks a write. The session pin is process-local; independently running processes
   sharing a directory may prune another process's snapshots.
 - Filename: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<serial>.json` (UTC). The

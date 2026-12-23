@@ -274,8 +274,8 @@ respuestas correctas.
 
 Las herramientas de paleta e `inject_node` no anuncian estos límites: la paleta
 cambia los módulos instalados e `inject_node` lanza un mensaje, y ninguna
-cambia la configuración de flujos. `set_context` toma copias de seguridad para
-ambos despliegues del ayudante; no incluyen los valores de contexto del
+cambia la configuración de flujos. `set_context` toma una copia de seguridad
+antes de instalar su ayudante; no incluye los valores de contexto del
 runtime. No se concede al servidor MCP acceso adicional al sistema de archivos
 ni a secretos.
 
@@ -296,7 +296,12 @@ escribir, la escritura no continúa.
   `delete_subflow`, `instantiate_subflow`;
 - el estado del runtime: `set_flows_state` (inicia o detiene el runtime y
   guarda una instantánea de la configuración antes de hacerlo);
-- `set_context`, antes de instalar y retirar el ayudante temporal.
+- `set_context`, antes de instalar el ayudante temporal.
+
+Si la última instantánea ya contiene los mismos flujos, se reutiliza y no se
+escribe otra. `set_context` deja la configuración como estaba, así que su
+instantánea puede ocupar un lugar adicional a los de `NODERED_BACKUP_KEEP` en
+vez de expulsar una más antigua; la siguiente edición vuelve al número habitual.
 
 **No guardan ninguna instantánea:**
 
@@ -594,7 +599,7 @@ se elimina. La herramienta no escribe en el contexto privado de otro nodo;
 `get_context` sigue permitiendo leer el ámbito `node`.
 
 Ambos despliegues usan el modo de solo nodos de Node-RED, con comprobación de
-revisión y copia de seguridad. Las entradas existentes no cambian y no se
+revisión, y antes del primero se toma una copia de seguridad. Las entradas existentes no cambian y no se
 recurre a desplegar una pestaña completa ni todos los flujos. La herramienta
 espera la confirmación del almacén antes de informar que la escritura tuvo
 éxito, por lo que la conexión requiere permisos de lectura de contexto,
@@ -604,7 +609,7 @@ modifique un valor anidado; sin esa opción se rechaza antes de desplegar.
 Evita editar la configuración al mismo tiempo. Si otro cliente la cambia
 antes de la limpieza, la herramienta no sobrescribe esos cambios e informa
 los IDs del ayudante restante. Si no se confirma la escritura, lee el valor
-antes de reintentar. Una copia previa a la limpieza puede incluir las entradas
+antes de reintentar. Si la limpieza falló, una copia posterior puede incluir las entradas
 temporales; los ayudantes persistentes anteriores no se eliminan automáticamente.
 
 ## Recursos (3)

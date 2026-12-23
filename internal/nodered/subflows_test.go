@@ -1610,6 +1610,7 @@ func newPruneServer(t *testing.T, envelope string, flows ...string) *pruneServer
 				return
 			}
 			s.posts = append(s.posts, post)
+			s.bodies = []string{string(body)} // what was deployed is what is read next
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)

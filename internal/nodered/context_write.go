@@ -107,7 +107,7 @@ func (c *Client) SetContext(ctx context.Context, scope, tabID, key string, value
 		return fmt.Errorf("encoding context write: %w", err)
 	}
 
-	if _, err := c.saveFlowSnapshot(snap.raw); err != nil {
+	if _, err := c.saveContextSnapshot(snap.raw); err != nil {
 		return err
 	}
 	installErr := c.deployContextNodes(ctx, snap.rev, candidate)
@@ -145,9 +145,8 @@ func (c *Client) removeContextNodes(ctx context.Context, original, installed []j
 	if !equalContextFlows(snap.flows, installed) {
 		return errors.New("configuration changed after installation; refusing to remove nodes from a different revision")
 	}
-	if _, err := c.saveFlowSnapshot(snap.raw); err != nil {
-		return err
-	}
+	// No snapshot here: this is exactly the configuration saved before the
+	// install plus the helper, as just checked.
 	return c.deployContextNodes(ctx, snap.rev, original)
 }
 

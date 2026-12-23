@@ -325,10 +325,13 @@ configuración de flujos persistida.
 - Directorio: variable de entorno `NODERED_BACKUP_DIR` (por defecto `./backups`
   o el directorio temporal del sistema; la imagen de contenedor la fija en
   `/var/lib/nodered-mcp/backups`).
+- Si la última instantánea ya contiene los mismos flujos, se reutiliza y no se
+  escribe otra.
 - Retención: se conservan las instantáneas más recientes según
   `NODERED_BACKUP_KEEP` (50 por defecto; `0` desactiva la poda), además de la
   primera instantánea escrita correctamente de cada proceso/sesión activa del
-  cliente. Por eso, `1` puede conservar dos archivos. La poda nunca bloquea una escritura. La
+  cliente. Por eso, `1` puede conservar dos archivos. La
+  instantánea de `set_context` puede sumar una más hasta la siguiente edición. La poda nunca bloquea una escritura. La
   protección de sesión es local al proceso; procesos independientes que
   compartan directorio pueden podar instantáneas del otro proceso.
 - Nombre de archivo: `flows-<YYYYMMDD-HHMMSS.NNNNNNNNN>-<serial>.json` (UTC).

@@ -722,7 +722,7 @@ func (s *Server) registerTools() {
 				"and installs two temporary nodes there. Node scope is read-only via get_context. "+
 				"Only the temporary entries are deployed (nodes-only, never a tab restart). "+
 				"The helper is removed after the write; an error reports any unconfirmed outcome or failed cleanup. "+
-				"Both deployments take a backup. Avoid concurrent editor changes while this tool runs. "+backupRecoveryWarning,
+				"A backup is taken before the helper is installed. Avoid concurrent editor changes while this tool runs. "+backupRecoveryWarning,
 		),
 		mcp.WithString("scope", mcp.Required(),
 			mcp.Description("Global or flow context."), mcp.Enum("global", "flow")),

@@ -66,6 +66,8 @@ func (rt *contextRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"rev": fmt.Sprint(len(rt.deployed))})
+	case r.Method == "POST" && r.URL.Path == "/flows/state":
+		_, _ = w.Write([]byte(`{"state":"stop"}`))
 	case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/inject/"):
 		rt.injects++
 		if rt.inject404 && rt.injects == 1 {
@@ -132,13 +134,78 @@ func TestSetContext_TemporaryNodesAndTab(t *testing.T) {
 				}
 			}
 			backups, err := s.nrClient.ListBackups()
-			if err != nil || len(backups) != 2 {
-				t.Fatalf("expected a backup before each deployment; backups=%+v err=%v", backups, err)
+			if err != nil || len(backups) != 1 {
+				t.Fatalf("expected one backup, taken before the helper; backups=%+v err=%v", backups, err)
+			}
+			saved, err := s.nrClient.ReadBackup(backups[0].Name)
+			if err != nil || !reflect.DeepEqual(nodered.FlowArray(saved), original) {
+				t.Fatalf("the backup is not the configuration before the write: %s err=%v", saved, err)
 			}
 			if string(rt.injected["value"]) != "42" || string(rt.injected["key"]) != `"answer"` || string(rt.injected["scope"]) != fmt.Sprintf("%q", scope) || string(rt.injected["__user_inject_props__"]) != "[]" {
 				t.Errorf("wrong inject payload: %s", rt.injected)
 			}
 		})
+	}
+}
+
+// Issue #505: set_context leaves the configuration as it was, so however often
+// it runs it must not evict the snapshots that protect real edits.
+func TestSetContext_KeepsTheSnapshotsOfEdits(t *testing.T) {
+	const keep = 4
+	names := func(c *nodered.Client) (out []string) {
+		backups, err := c.ListBackups()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range backups {
+			out = append(out, b.Name)
+		}
+		return out
+	}
+	rt := &contextRuntime{}
+	h := httptest.NewServer(rt)
+	defer h.Close()
+	c, err := nodered.NewClient(nodered.Options{BaseURL: h.URL, BackupDir: t.TempDir(), BackupKeep: keep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(c, Options{Version: "test"})
+	edit := func(i int) {
+		t.Helper()
+		rt.mu.Lock()
+		rt.flows = []json.RawMessage{json.RawMessage(fmt.Sprintf(`{"id":"tab","type":"tab","label":"edit %d"}`, i))}
+		rt.mu.Unlock()
+		// Stands for any write that takes the ordinary snapshot first.
+		if err := c.SetFlowsState(context.Background(), "stop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 8 {
+		edit(i)
+	}
+	before := names(c)
+	if len(before) != keep+1 { // the window and the session's first
+		t.Fatalf("backups = %d, want %d", len(before), keep+1)
+	}
+	rt.mu.Lock()
+	rt.flows = []json.RawMessage{json.RawMessage(`{"id":"tab","type":"tab","label":"last edit"}`)}
+	rt.mu.Unlock()
+	for range 10 {
+		res, err := callHelperTool(context.Background(), s, "set_context", map[string]any{"scope": "global", "key": "k", "value": "1"})
+		if err != nil || res.IsError {
+			t.Fatalf("result=%+v err=%v", res, err)
+		}
+	}
+	after := names(c)
+	if len(after) != keep+2 || !reflect.DeepEqual(after[1:], before) {
+		t.Fatalf("ten set_context calls changed the snapshots of the edits:\nbefore %v\nafter  %v", before, after)
+	}
+	// The next edit starts from the configuration set_context already saved.
+	if err := c.SetFlowsState(context.Background(), "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if final := names(c); len(final) != keep+1 || final[0] != after[0] {
+		t.Errorf("the window did not return to its size: %v", final)
 	}
 }
 
