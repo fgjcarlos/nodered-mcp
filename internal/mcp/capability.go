@@ -20,7 +20,7 @@ const (
 	CapStreamDisconnected Capability = "stream_disconnected"
 	CapStreamUnavailable  Capability = "stream_unavailable"
 	CapStreamUnknown      Capability = "stream_unknown"
-	CapUnavailableUnknown Capability = "unknown" // NR version not detected
+	CapUnavailableUnknown Capability = "unknown" // the deciding probe gave no usable answer
 )
 
 // StreamState is what the MCP observed about one /comms WebSocket
@@ -62,6 +62,11 @@ type StreamObservation struct {
 type RuntimeProbe struct {
 	NodeRedVersion      nodered.Version
 	RuntimeStateEnabled bool
+	// SettingsError and RuntimeLogsError say why a probe got no usable
+	// answer; empty means it got one. A failed probe is evidence of nothing,
+	// so the tool it would classify is unknown (issue #507).
+	SettingsError    string
+	RuntimeLogsError string
 	// DebugStreamEnabled is the operator's opt-in (MCP_DEBUG_STREAM):
 	// configuration, not evidence that the stream works.
 	DebugStreamEnabled bool
@@ -93,7 +98,7 @@ func noderedCapabilityMatrix(p RuntimeProbe) map[string]Capability {
 	// tools first, then stream tools, then the rest.
 	// GET /flows/state requires Node-RED 3.0.0; only POST is
 	// gated by settings.runtimeState.enabled (#406).
-	matrix["set_flows_state"] = classifySettingTool(p.RuntimeStateEnabled)
+	matrix["set_flows_state"] = classifySettingTool(p)
 	matrix["get_node_status"] = classifyStreamTool(p.DebugStreamEnabled, p.StatusStream)
 	matrix["get_debug_messages"] = classifyStreamTool(p.DebugStreamEnabled, p.DebugStream)
 	matrix["get_runtime_logs"] = classifyRuntimeLogsTool(p)
@@ -121,7 +126,7 @@ func capabilityGuidance(tool string, cap Capability, p RuntimeProbe) (reason, re
 	case CapOK:
 		return "", ""
 	case CapUnavailableUnknown:
-		return "Node-RED version was not detected; capability is unknown until the runtime's version is visible to the MCP", ""
+		return unknownReason(tool, p), ""
 	case CapVersionTooLow:
 		min, ok := MinVersionForKnown(tool)
 		if !ok {
@@ -130,13 +135,10 @@ func capabilityGuidance(tool string, cap Capability, p RuntimeProbe) (reason, re
 		return "Node-RED " + p.NodeRedVersion.String() + " is below the " + min.String() + " minimum required by " + tool,
 			"Upgrade Node-RED to at least " + min.String()
 	case CapSettingDisabled:
-		// parseRuntimeStateEnabled collapses "enabled: false", "no
-		// runtimeState key" and an unreadable /settings body into one
-		// false. Only the first is a gate the operator closed, so state
-		// the observation and not a verdict. ponytail: the probe cannot
-		// currently distinguish the three; a tri-state on RuntimeProbe
-		// would be the upgrade.
-		return "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false, absent, or /settings was unreadable",
+		// parseRuntimeStateEnabled collapses "enabled: false" and "no
+		// runtimeState key" into one false. Only the first is a gate the
+		// operator closed, so state the observation and not a verdict.
+		return "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false or absent",
 			"Set settings.runtimeState.enabled to true in settings.js (or via the runtime settings UI) and restart Node-RED"
 	case CapStreamDisabled:
 		// The matrix assigns stream_disabled only when the opt-in is
@@ -171,6 +173,18 @@ func capabilityGuidance(tool string, cap Capability, p RuntimeProbe) (reason, re
 			"Re-enable the endpoint on the Node-RED side, or use a tool that does not require it"
 	default:
 		return "capability " + string(cap) + " is not currently available", ""
+	}
+}
+
+// unknownReason names the probe that left a tool undetermined.
+func unknownReason(tool string, p RuntimeProbe) string {
+	switch {
+	case tool == "set_flows_state" && p.SettingsError != "":
+		return "GET /settings failed: " + p.SettingsError + "; the runtime-state setting could not be read"
+	case tool == "get_runtime_logs" && p.RuntimeLogsError != "":
+		return "GET /logs failed: " + p.RuntimeLogsError + "; whether the endpoint is mounted is not known"
+	default:
+		return "Node-RED version was not detected; capability is unknown until the runtime's version is visible to the MCP"
 	}
 }
 
@@ -237,11 +251,14 @@ func classifyVersionedTool(_ string, min nodered.Version, running nodered.Versio
 }
 
 // classifySettingTool returns setting_disabled when the runtime
-// state gate is closed, ok otherwise. Kept separate from the
-// versioned classifier so a future gate (different setting) only
-// needs to be wired in one place.
-func classifySettingTool(runtimeStateEnabled bool) Capability {
-	if !runtimeStateEnabled {
+// state gate is closed, unknown when /settings could not be read, ok
+// otherwise. Kept separate from the versioned classifier so a future
+// gate (different setting) only needs to be wired in one place.
+func classifySettingTool(p RuntimeProbe) Capability {
+	if p.SettingsError != "" {
+		return CapUnavailableUnknown
+	}
+	if !p.RuntimeStateEnabled {
 		return CapSettingDisabled
 	}
 	return CapOK
@@ -250,10 +267,14 @@ func classifySettingTool(runtimeStateEnabled bool) Capability {
 // classifyRuntimeLogsTool: get_runtime_logs only reads GET /logs,
 // which is not part of the stock Node-RED 5.x admin API. When the
 // probe shows the endpoint is gone (404) we classify the tool as
-// endpoint_not_mounted, regardless of stream state. There is no
+// endpoint_not_mounted, regardless of stream state; a probe that got
+// no usable answer leaves it unknown. There is no
 // fallback: the tool never reads a local file (#407), so the remedy
 // points the operator at the runtime's own output.
 func classifyRuntimeLogsTool(p RuntimeProbe) Capability {
+	if p.RuntimeLogsError != "" {
+		return CapUnavailableUnknown
+	}
 	if !p.RuntimeLogsMounted {
 		return CapEndpointNotMounted
 	}

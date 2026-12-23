@@ -610,9 +610,11 @@ Two properties are worth knowing:
   attempt, and a later gated operation probes again.
 
 When the version cannot be detected, `get_runtime_info` reports the
-capability as `unknown`. If Node-RED denies access to `/settings` with `401`
-or `403`, the tool instead returns an error that names the credentials to
-configure (see [Troubleshooting](troubleshooting.md)). Calls that check the
+capability as `unknown`. In two cases the tool returns an error instead
+(see [Troubleshooting](troubleshooting.md)): if Node-RED denies access to
+`/settings` with `401` or `403`, the error names the credentials to
+configure, and if Node-RED cannot be reached, it gives the URL and the
+reason. Calls that check the
 version are **not** refused
 on that basis alone. Their success message carries the suffix "Node-RED
 version was not detected; this call was not verified against the minimum
@@ -638,7 +640,7 @@ explains the non-`ok` ones.
         "remedy": "Upgrade Node-RED to at least 5.0.0"
       },
       "set_flows_state": {
-        "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false, absent, or /settings was unreadable",
+        "reason": "the runtime-state setting did not read as enabled; settings.runtimeState.enabled was false or absent",
         "remedy": "Set settings.runtimeState.enabled to true in settings.js (or via the runtime settings UI) and restart Node-RED"
       }
     }
@@ -650,8 +652,10 @@ explains the non-`ok` ones.
 tool works, so a client only has to read the map when something is
 degraded.
 
-`unknown` is a real state, not a euphemism: it means the Node-RED version
-could not be detected, so the capability is genuinely undetermined. It
+`unknown` is a real state, not a euphemism: the probe that would decide the
+capability gave no usable answer, so it is genuinely undetermined. For most
+tools that is the Node-RED version; for `set_flows_state` it is a failed read
+of `/settings`, and for `get_runtime_logs` a failed `GET /logs`. It
 carries a reason and deliberately **no** remedy, because there is no
 known fix to recommend. A `/comms` tool that has not been observed yet
 reports `stream_unknown` instead, so each state keeps one meaning.
@@ -664,8 +668,8 @@ different advice.
 
 Some states have more than one possible cause and the probes cannot tell
 them apart, so the reason states the observation rather than a verdict.
-`setting_disabled` covers an operator-closed gate, a missing setting
-key, and an unreadable `/settings` alike.
+`setting_disabled` covers an operator-closed gate and a missing setting
+key alike.
 
 The two tools that read the `/comms` WebSocket — `get_node_status` and
 `get_debug_messages` — are classified from **two** things: the

@@ -35,6 +35,11 @@ ruta completa en la configuración de tu cliente.
 [token](glossary.md#token) con los permisos necesarios. `get_runtime_info`
 indica este problema de autenticación si Node-RED deniega el acceso a `/settings`.
 
+**«Node-RED is unreachable».** `get_runtime_info` no pudo conectar con
+Node-RED, y el mensaje da la URL y el motivo. Comprueba que Node-RED está en
+marcha y que `NODERED_URL` tiene el host y el puerto correctos. Desde dentro de
+un contenedor, `localhost` es el propio contenedor.
+
 **«Node-RED version was not detected».** El MCP lee la versión del runtime
 mediante `GET /settings`. Cuando esa lectura falla —el runtime está caído
 o un proxy elimina la ruta— la versión queda desconocida y las

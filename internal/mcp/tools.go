@@ -881,7 +881,8 @@ func (s *Server) registerTools() {
 				"This is the single tool to call when an LLM session starts "+
 				"on an unfamiliar runtime: it tells the model which tools "+
 				"will work and which will fail before the first call is made. "+
-				"\n\n"+
+				"If Node-RED is unreachable or denies access, it returns an "+
+				"error that says so instead of the matrix.\n\n"+
 				"Companion to get_diagnostics (which returns Node-RED's own "+
 				"report); this tool returns the MCP server's report. Read-only.",
 		),

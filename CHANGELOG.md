@@ -14,6 +14,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `get_runtime_info` returns an error with the URL and the reason when
+  Node-RED cannot be reached. It used to succeed and report a missing `/logs`
+  endpoint and a disabled setting that nobody had checked. When only
+  `/settings` or `/logs` fails, the affected tool is `unknown` and the reason
+  names the failure. With `NODERED_USERNAME`/`NODERED_PASSWORD`, connection
+  errors from every tool now include the reason. A Node-RED that has just
+  started is recognized at once, not up to 30 seconds later (#507).
 - `nodered-mcp init` detects a server already registered in Claude Code at
   user scope. It used to print a `claude mcp add` command that fails with
   "already exists". When the entry matches the answers, it says so, asks for a

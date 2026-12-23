@@ -34,6 +34,11 @@ your client configuration.
 [token](glossary.md#token) with the required permissions. `get_runtime_info`
 reports this authentication problem if Node-RED denies access to `/settings`.
 
+**"Node-RED is unreachable".** `get_runtime_info` could not connect to
+Node-RED, and the message gives the URL and the reason. Check that Node-RED is
+running and that `NODERED_URL` has the right host and port. From inside a
+container, `localhost` is the container itself.
+
 **"Node-RED version was not detected".** The MCP reads the runtime
 version from `GET /settings`. When that read fails — the runtime is
 down or a proxy strips the path — the version stays unknown and the version-gated
