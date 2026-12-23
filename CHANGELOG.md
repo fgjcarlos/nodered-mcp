@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `set_flows_state` with `stop` answers "stopped", not "stoped" (#511).
 - The HTTP transport works behind a reverse proxy on the same machine that
   keeps the public `Host` header, which is what Caddy and Traefik do by
   default. With a token or OAuth configured, those requests used to get

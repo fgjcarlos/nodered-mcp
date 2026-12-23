@@ -201,7 +201,7 @@ func TestHandleSetFlowsState_Start(t *testing.T) {
 		t.Fatalf("unexpected error: %v", res.Content)
 	}
 	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "started") {
+	if !strings.Contains(tc.Text, "runtime started") {
 		t.Errorf("response should report started, got %q", tc.Text)
 	}
 }
@@ -226,8 +226,8 @@ func TestHandleSetFlowsState_Stop(t *testing.T) {
 		t.Fatalf("unexpected error: %v", res.Content)
 	}
 	tc := res.Content[0].(mcp.TextContent)
-	if !strings.Contains(tc.Text, "stop") {
-		t.Errorf("response should report stop, got %q", tc.Text)
+	if !strings.Contains(tc.Text, "runtime stopped") {
+		t.Errorf("response should report stopped, got %q", tc.Text)
 	}
 }
 

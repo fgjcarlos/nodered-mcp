@@ -619,7 +619,12 @@ func (s *Server) handleSetFlowsState(ctx context.Context, req mcp.CallToolReques
 		}
 		return toolResultError(err, fmt.Sprintf("calling Node-RED: %v", err))
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("Node-RED runtime %sed (a backup was taken first).", state)), nil
+	// SetFlowsState has already refused anything but "start" and "stop".
+	done := "started"
+	if state == "stop" {
+		done = "stopped"
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("Node-RED runtime %s (a backup was taken first).", done)), nil
 }
 
 // handleSetFlows replaces the entire flow config with a full deployment.
