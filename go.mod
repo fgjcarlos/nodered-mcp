@@ -3,7 +3,7 @@ module github.com/fgjcarlos/nodered-mcp
 go 1.26.12
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/dop251/goja v0.0.0-20261124180248-00ef7861e082
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/joho/godotenv v1.5.1
